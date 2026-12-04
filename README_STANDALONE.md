@@ -6,7 +6,7 @@ The template page shows the built-in snapshot from `Device/GetDemoClockList` dir
 
 ## Watchface upload and review
 
-After selecting a watchface and a LAN device in **My designs**, you can create or apply the device watchface configuration and upload the watchface. Before uploading, select a square app preview image no larger than 500×500 pixels; the editor converts it to WebP automatically. Public sharing requires a template category and administrator review. Updating an uploaded watchface requires an update note. The list on the left shows local, pending, published, and rejected states for the selected device's `DeviceId + ClockId`, without mixing in results from other devices.
+After selecting a watchface and a LAN device in **My designs**, you can create or apply the device watchface configuration and upload the watchface. Before uploading, select a square app preview image no larger than 500×500 pixels. The editor uses it to generate a 60×60 JPG device preview. Public sharing requires a template category and administrator review. Updating an uploaded watchface requires an update note. The list on the left shows local, pending, published, and rejected states for the selected device's `DeviceId + ClockId`, without mixing in results from other devices.
 
 For the full workflow, protocol details, and status meanings, see [Watchface upload and review](docs/WATCHFACE_SHARE.en.md) or the [Chinese guide](docs/WATCHFACE_SHARE.md). This feature requires device firmware with `SupportsClockShare`. The desktop app includes the required proxy; the web development preview needs the Vite proxy.
 

@@ -44,7 +44,7 @@ import {
 import { deleteWatchfaceRemoteBindings, watchfaceDeletionTargets } from "./watchfaceDeletion.js";
 import {
   deviceUploadStateFromClock,
-  encodeAppPreviewWebp,
+  encodeDevicePreviewJpeg,
   getDeviceUploadState,
   normalizeDeviceUploadStates,
   validateAppPreviewImage,
@@ -8965,10 +8965,10 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       fontStore.log(t("lan.share.busy"));
       if (hasLanDeviceChanges() && !await onLanApplyWatchfaceConfigClick({ forShare: true })) return;
       const details = { ClockId: toNum(state.config.ClockId, 0), ClockName: resolveLanDeviceCreateClockName() };
-      const preview = await encodeAppPreviewWebp(state.appPreviewImage);
-      if (!preview) throw new Error(t("lan.upload.webpFailed"));
+      const preview = await encodeDevicePreviewJpeg(state.appPreviewImage);
+      if (!preview) throw new Error(t("lan.upload.previewEncodeFailed"));
       const staged = await postLanMultipartToDevice(LAN_MULTIPART_ENDPOINT.asset,
-        { Command: "Device/UploadLocalAsset" }, preview, "app-preview.webp");
+        { Command: "Device/UploadLocalAsset" }, preview, "device-preview.jpg");
       if (!/^local:\/\/[A-Za-z0-9_.-]+$/.test(staged?.FileId || "")) throw new Error(t("lan.share.invalidResponse"));
       details.PreviewImage = staged.FileId;
       await divoomJson("Device/PatchLocalClockInfo", details);

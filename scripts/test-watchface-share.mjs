@@ -37,7 +37,7 @@ const ctx = vm.createContext({
   activeOnlineUploadState: () => isUpdate ? { clockId: 8123, shareToOthers: false } : null,
   openLanUploadConfirmDialog: async () => ({ shareToOthers: sharePublic, classifyId: sharePublic ? 30 : 0,
     messageInfo: isUpdate ? "updated from PC" : "" }),
-  encodeAppPreviewWebp: async () => new Blob([new Uint8Array(300)], { type: "image/webp" }),
+  encodeDevicePreviewJpeg: async () => new Blob([new Uint8Array(300)], { type: "image/jpeg" }),
   resolveClockBindingDeviceId: () => 300426474,
   withDeviceUploadState: (states, deviceId, uploadState) => ({ ...states, [deviceId]: uploadState }),
   flushPersistActiveWorkspace: async () => { persistCount++; },
@@ -52,8 +52,9 @@ const ctx = vm.createContext({
   postLanMultipartToDevice: async (path, meta, blob, filename) => {
     calls.push(meta.Command); assetCount++;
     if (assetCount === failAsset) throw new Error("asset failed");
-    if (meta.Command === "Device/UploadLocalAsset" && filename === "app-preview.webp") {
-      assert.equal(blob.type, "image/webp");
+    if (blob.type === "image/jpeg") {
+      assert.equal(filename, "device-preview.jpg");
+      return { ReturnCode: 0, FileId: "local://device-preview.bin" };
     }
     return { ReturnCode: 0, FileId: `local://asset-${assetCount}.bin` };
   },
@@ -65,7 +66,10 @@ const ctx = vm.createContext({
   divoomJson: async (command, payload) => {
     calls.push(command);
     if (command === "Device/GetLanCapabilities") return { SupportsClockShare: supported };
-    if (command === "Device/PatchLocalClockInfo") return { ReturnCode: 0 };
+    if (command === "Device/PatchLocalClockInfo") {
+      assert.equal(payload.PreviewImage, "local://device-preview.bin");
+      return { ReturnCode: 0 };
+    }
     assert.equal(command, "Device/ShareLocalClock");
     lastSharePayload = payload;
     return ack ? { ReturnCode: 0, Shared: true } : { ReturnCode: 0 };

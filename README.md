@@ -39,7 +39,7 @@ Open `http://127.0.0.1:5173/` in the browser. The app must be served over **HTTP
 
 ## Watchface upload and review
 
-The editor can create a watchface on a selected AstroToo, update its device configuration, upload it privately or submit it for public review, and show its current server status in **My designs**. Status is matched by the selected device's `DeviceId` and that design's `ClockId`. A square APP preview image (no more than 500×500 pixels) is required for upload and is converted to WebP automatically.
+The editor can create a watchface on a selected AstroToo, update its device configuration, upload it privately or submit it for public review, and show its current server status in **My designs**. Status is matched by the selected device's `DeviceId` and that design's `ClockId`. For uploads, select a square APP preview image no larger than 500×500 pixels. The editor uses it to generate a 60×60 JPG device preview.
 
 For usage, protocol details, and the `Status` meanings, see [Watchface upload and review](docs/WATCHFACE_SHARE.en.md) or the [Chinese guide](docs/WATCHFACE_SHARE.md). The feature needs device firmware with `SupportsClockShare` and either the desktop app or a Vite-backed HTTP preview for the LAN/cloud proxy routes.
 

@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { init as initJpeg } from "@jsquash/jpeg/encode.js";
+import { inspectDeviceJpeg } from "../src/editor/deviceJpegEncoder.js";
 import {
   deviceUploadStateFromClock,
-  encodeAppPreviewWebp,
+  encodeDevicePreviewJpeg,
   getDeviceUploadState,
   normalizeDeviceUploadStates,
   validateAppPreviewImage,
@@ -22,21 +25,30 @@ const documentRef = {
     return {
       width: 0,
       height: 0,
-      getContext: () => ({ drawImage: (...args) => { drawArgs = args; } }),
-      toBlob: (callback, type, quality) => {
-        assert.equal(type, "image/webp");
-        assert.equal(quality, 0.9);
-        callback(new Blob([new Uint8Array([1, 2, 3])], { type }));
+      getContext() {
+        assert.equal(this.width, 60);
+        assert.equal(this.height, 60);
+        return {
+          drawImage: (...args) => { drawArgs = args; },
+          getImageData(x, y, width, height) {
+            assert.deepEqual([x, y, width, height], [0, 0, 60, 60]);
+            return { width, height, data: new Uint8ClampedArray(width * height * 4).fill(255) };
+          }
+        };
       }
     };
   }
 };
 const image = { naturalWidth: 500, naturalHeight: 500 };
-const webp = await encodeAppPreviewWebp(image, { documentRef });
-assert.equal(webp.type, "image/webp");
-assert.equal(webp.size, 3);
-assert.deepEqual(drawArgs, [image, 0, 0, 500, 500]);
-assert.equal(await encodeAppPreviewWebp({ naturalWidth: 800, naturalHeight: 300 }, { documentRef }), null);
+const jpegWasm = new URL("./codec/enc/mozjpeg_enc.wasm", import.meta.resolve("@jsquash/jpeg/encode.js"));
+await initJpeg(await WebAssembly.compile(await readFile(jpegWasm)));
+const jpeg = await encodeDevicePreviewJpeg(image, { documentRef });
+assert.equal(jpeg.type, "image/jpeg");
+assert.deepEqual(inspectDeviceJpeg(await jpeg.arrayBuffer()), {
+  width: 60, height: 60, baseline: true, subsampling: "4:2:0"
+});
+assert.deepEqual(drawArgs, [image, 0, 0, 60, 60]);
+assert.equal(await encodeDevicePreviewJpeg({ naturalWidth: 800, naturalHeight: 300 }, { documentRef }), null);
 
 const states = withDeviceUploadState({}, 300426474, {
   clockId: 60003,
@@ -70,4 +82,4 @@ for (const status of [undefined, null, -1, 5, 1.5, "invalid"]) {
 }
 assert.equal(deviceUploadStateFromClock({ ClockId: 0, Status: 3 }), null);
 
-console.log("PASS: APP preview validation, WebP conversion, device-bound upload state and server sharing status");
+console.log("PASS: APP preview validation, 60×60 device JPEG encoding, device-bound upload state and server sharing status");
