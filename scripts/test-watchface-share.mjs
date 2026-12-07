@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
+import { USER_CREATIONS_CLASSIFY_ID } from "../src/editor/watchfaceUpload.js";
 const source = fs.readFileSync(new URL("../src/editor/app.js", import.meta.url), "utf8");
 function fn(name, next) {
   const start = source.indexOf(`  async function ${name}(`);
@@ -35,7 +36,7 @@ const ctx = vm.createContext({
     ok: image.naturalWidth > 0 && image.naturalWidth <= 480 && image.naturalHeight > 0 && image.naturalHeight <= 480 }),
   focusAppPreviewPicker: () => {},
   activeOnlineUploadState: () => isUpdate ? { clockId: 8123, shareToOthers: false } : null,
-  openLanUploadConfirmDialog: async () => ({ shareToOthers: sharePublic, classifyId: sharePublic ? 30 : 0,
+  openLanUploadConfirmDialog: async () => ({ shareToOthers: sharePublic, classifyId: sharePublic ? USER_CREATIONS_CLASSIFY_ID : 0,
     messageInfo: isUpdate ? "updated from PC" : "" }),
   encodeDevicePreviewJpeg: async () => new Blob([new Uint8Array(300)], { type: "image/jpeg" }),
   resolveClockBindingDeviceId: () => 300426474,
@@ -94,7 +95,7 @@ await ctx.onLanShareWatchfaceClick();
 assert.deepEqual(calls, ["Device/GetLanCapabilities", "patch", "Device/UploadLocalAsset", "Device/PatchLocalClockInfo", "Device/ShareLocalClock"]);
 assert.equal(messages.length, 1);
 assert.equal(lastSharePayload.ShareToOthers, true);
-assert.equal(lastSharePayload.ClassifyId, 30);
+assert.equal(lastSharePayload.ClassifyId, 62);
 assert.equal(lastSharePayload.MessageInfo, "");
 assert.equal(persistCount, 1);
 assert.equal(uploadBaselineCount, 1);
@@ -104,6 +105,7 @@ deviceChanged = false;
 await ctx.onLanShareWatchfaceClick();
 assert.equal(lastSharePayload.MessageInfo, "updated from PC");
 assert.equal(lastSharePayload.ShareToOthers, true);
+assert.equal(lastSharePayload.ClassifyId, 62);
 assert.equal(persistCount, 2);
 assert(!calls.includes("patch"), "upload-only changes must not reapply device configuration");
 sharePublic = false; calls.length = 0;
@@ -137,7 +139,7 @@ await ctx.onLanShareWatchfaceClick();
 assert(calls.includes("Device/ShareLocalClock"), "sharing settings can update an uploaded clock without content edits");
 console.log("PASS: public/private forwarding, sequential assets, patch-before-share, failure stops publish, capability, ACK, busy guard and UI recovery");
 
-const dialogStart = source.indexOf("  function openLanUploadConfirmDialog(");
+const dialogStart = source.indexOf("  function refreshLanUploadDialogReviewNote(");
 const dialogEnd = source.indexOf("  async function onLanShareWatchfaceClick(", dialogStart);
 class Control extends EventTarget {
   hidden = false;
@@ -151,17 +153,14 @@ class Control extends EventTarget {
 }
 const dialogDom = Object.fromEntries([
   "lanUploadDialog", "lanUploadForm", "lanUploadTitle", "lanUploadBody", "lanUploadMessageField",
-  "lanUploadMessage", "lanUploadMessageError", "lanUploadSharePublic", "lanUploadClassify",
-  "lanUploadClassifyError", "lanUploadUnchangedError", "lanUploadSubmit", "lanUploadCancel"
+  "lanUploadMessage", "lanUploadMessageError", "lanUploadSharePublic", "lanUploadReviewNote",
+  "lanUploadUnchangedError", "lanUploadSubmit", "lanUploadCancel"
 ].map(key => [key, new Control()]));
 const dialogErrors = [];
 const dialogCtx = vm.createContext({
-  dom: dialogDom, Number, String,
+  dom: dialogDom, USER_CREATIONS_CLASSIFY_ID,
   resolveLanDeviceCreateClockName: () => "test", t: key => key,
-  toNum: (value, fallback) => Number(value) || fallback,
   setNodeText: (node, value) => { node.textContent = value; },
-  refreshLanUploadDialogReviewNote() {},
-  populateLanUploadClassifyOptions: id => { dialogDom.lanUploadClassify.value = String(id || ""); },
   alert: message => dialogErrors.push(message)
 });
 vm.runInContext(source.slice(dialogStart, dialogEnd), dialogCtx);
@@ -169,23 +168,23 @@ const submit = () => dialogDom.lanUploadForm.dispatchEvent(new Event("submit", {
 let confirmation = dialogCtx.openLanUploadConfirmDialog({ isUpdate: false });
 assert.equal(dialogDom.lanUploadSharePublic.checked, false, "first upload defaults to private");
 assert.equal(dialogDom.lanUploadMessageField.hidden, true);
+assert.equal(dialogDom.lanUploadReviewNote.textContent, "lan.upload.privateNote");
 submit();
-assert.equal((await confirmation).shareToOthers, false);
+const privateUpload = await confirmation;
+assert.equal(privateUpload.shareToOthers, false);
+assert.equal(privateUpload.classifyId, 0);
 
 confirmation = dialogCtx.openLanUploadConfirmDialog({ isUpdate: false });
 dialogDom.lanUploadSharePublic.checked = true;
+dialogDom.lanUploadSharePublic.dispatchEvent(new Event("change"));
+assert.equal(dialogDom.lanUploadReviewNote.textContent, "lan.upload.publicNote");
 submit();
-assert.equal(dialogDom.lanUploadClassifyError.hidden, false, "public upload requires category");
-assert.equal(dialogDom.lanUploadDialog.open, true);
-dialogDom.lanUploadClassify.value = "30";
-submit();
-assert.equal((await confirmation).classifyId, 30);
+assert.equal((await confirmation).classifyId, 62);
 
 confirmation = dialogCtx.openLanUploadConfirmDialog({
-  isUpdate: true, previousShareToOthers: true, previousClassifyId: 30, hasContentChanges: false
+  isUpdate: true, previousShareToOthers: true, previousClassifyId: 62, hasContentChanges: false
 });
 assert.equal(dialogDom.lanUploadSharePublic.checked, true, "update retains sharing choice");
-assert.equal(dialogDom.lanUploadClassify.value, "30");
 submit();
 assert.equal(dialogDom.lanUploadMessageError.hidden, false, "update requires notes");
 dialogDom.lanUploadMessage.value = "Change sharing";
@@ -205,9 +204,8 @@ confirmation = dialogCtx.openLanUploadConfirmDialog({
   isUpdate: true, previousShareToOthers: true, previousClassifyId: 30, hasContentChanges: false
 });
 dialogDom.lanUploadMessage.value = "Change category";
-dialogDom.lanUploadClassify.value = "58";
 submit();
-assert.equal((await confirmation).classifyId, 58, "category-only update is allowed");
+assert.equal((await confirmation).classifyId, 62, "updates move old public categories to User Creations");
 
 confirmation = dialogCtx.openLanUploadConfirmDialog({ isUpdate: true });
 dialogDom.lanUploadCancel.dispatchEvent(new Event("click"));
@@ -215,4 +213,4 @@ assert.equal(await confirmation, null);
 dialogDom.lanUploadDialog = null;
 assert.equal(await dialogCtx.openLanUploadConfirmDialog({ isUpdate: true }), null);
 assert.equal(dialogErrors.at(-1), "lan.upload.dialogUnavailable", "missing dialog must never silently change sharing");
-console.log("PASS: sharing confirmation, update notes, category validation, duplicate blocking and cancellation");
+console.log("PASS: sharing confirmation, fixed public category, legacy category migration, update notes, duplicate blocking and cancellation");

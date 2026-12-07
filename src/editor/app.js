@@ -43,6 +43,7 @@ import {
 } from "./deviceClockBindings.js";
 import { deleteWatchfaceRemoteBindings, watchfaceDeletionTargets } from "./watchfaceDeletion.js";
 import {
+  USER_CREATIONS_CLASSIFY_ID,
   deviceUploadStateFromClock,
   encodeDevicePreviewJpeg,
   getDeviceUploadState,
@@ -3300,11 +3301,6 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     lanUploadMessageError: byId("lan-upload-message-error"),
     lanUploadSharePublic: byId("lan-upload-share-public"),
     lanUploadSharePublicLabel: byId("lan-upload-share-public-label"),
-    lanUploadClassifyField: byId("lan-upload-classify-field"),
-    lanUploadClassifyLabel: byId("lan-upload-classify-label"),
-    lanUploadClassify: byId("lan-upload-classify"),
-    lanUploadClassifyHint: byId("lan-upload-classify-hint"),
-    lanUploadClassifyError: byId("lan-upload-classify-error"),
     lanUploadReviewNote: byId("lan-upload-review-note"),
     lanUploadUnchangedError: byId("lan-upload-unchanged-error"),
     lanUploadCancel: byId("lan-upload-cancel"),
@@ -4080,9 +4076,6 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     if (dom.lanUploadMessageHint) setNodeText(dom.lanUploadMessageHint, t("lan.upload.messageHint"));
     if (dom.lanUploadMessageError) setNodeText(dom.lanUploadMessageError, t("lan.upload.messageRequired"));
     if (dom.lanUploadSharePublicLabel) setNodeText(dom.lanUploadSharePublicLabel, t("lan.upload.sharePublic"));
-    if (dom.lanUploadClassifyLabel) setNodeText(dom.lanUploadClassifyLabel, t("lan.upload.classifyLabel"));
-    if (dom.lanUploadClassifyHint) setNodeText(dom.lanUploadClassifyHint, t("lan.upload.classifyHint"));
-    if (dom.lanUploadClassifyError) setNodeText(dom.lanUploadClassifyError, t("lan.upload.classifyRequired"));
     if (dom.lanUploadUnchangedError) setNodeText(dom.lanUploadUnchangedError, t("lan.upload.unchanged"));
     if (dom.lanUploadCancel) setNodeText(dom.lanUploadCancel, t("lan.upload.cancel"));
     refreshLanUploadDialogReviewNote();
@@ -8768,50 +8761,10 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
 
   function refreshLanUploadDialogReviewNote() {
     const sharePublic = dom.lanUploadSharePublic?.checked === true;
-    if (dom.lanUploadClassifyField) dom.lanUploadClassifyField.hidden = !sharePublic;
-    if (dom.lanUploadClassify) {
-      dom.lanUploadClassify.required = sharePublic;
-      dom.lanUploadClassify.setAttribute("aria-required", sharePublic ? "true" : "false");
-      if (!sharePublic) dom.lanUploadClassify.setAttribute("aria-invalid", "false");
-    }
-    if (!sharePublic && dom.lanUploadClassifyError) dom.lanUploadClassifyError.hidden = true;
     if (!dom.lanUploadReviewNote) return;
     setNodeText(dom.lanUploadReviewNote, t(
       sharePublic ? "lan.upload.publicNote" : "lan.upload.privateNote"
     ));
-  }
-
-  function populateLanUploadClassifyOptions(previousClassifyId = 0) {
-    const select = dom.lanUploadClassify;
-    if (!select) return;
-    select.innerHTML = "";
-    const placeholder = document.createElement("option");
-    placeholder.value = "";
-    placeholder.textContent = t("lan.upload.classifyPlaceholder");
-    select.appendChild(placeholder);
-    const rows = Array.isArray(getTemplateClassifyData()?.ClassifyList)
-      ? getTemplateClassifyData().ClassifyList : [];
-    const displayNameCounts = new Map();
-    for (const row of rows) {
-      const name = getTemplateClassifyDisplayName(row);
-      displayNameCounts.set(name, (displayNameCounts.get(name) || 0) + 1);
-    }
-    for (const row of rows) {
-      const classifyId = toNum(row?.ClassifyId, 0);
-      if (classifyId <= 0) continue;
-      const option = document.createElement("option");
-      option.value = String(classifyId);
-      const displayName = getTemplateClassifyDisplayName(row);
-      const englishName = String(row?.ClassifyNameEn || "").trim();
-      const disambiguatedName = displayNameCounts.get(displayName) > 1 && englishName && englishName !== displayName
-        ? `${displayName} / ${englishName}` : displayName;
-      option.textContent = `${disambiguatedName} (#${classifyId})`;
-      option.title = option.textContent;
-      select.appendChild(option);
-    }
-    const previous = toNum(previousClassifyId, 0);
-    select.value = previous > 0 && [...select.options].some((option) => Number(option.value) === previous)
-      ? String(previous) : "";
   }
 
   function focusAppPreviewPicker() {
@@ -8838,9 +8791,6 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     }
     if (dom.lanUploadMessageError) dom.lanUploadMessageError.hidden = true;
     if (dom.lanUploadSharePublic) dom.lanUploadSharePublic.checked = previousShareToOthers === true;
-    populateLanUploadClassifyOptions(previousClassifyId);
-    if (dom.lanUploadClassify) dom.lanUploadClassify.setAttribute("aria-invalid", "false");
-    if (dom.lanUploadClassifyError) dom.lanUploadClassifyError.hidden = true;
     if (dom.lanUploadUnchangedError) dom.lanUploadUnchangedError.hidden = true;
     if (dom.lanUploadSubmit) setNodeText(dom.lanUploadSubmit,
       t(isUpdate ? "lan.upload.updateSubmit" : "lan.upload.submit"));
@@ -8854,7 +8804,6 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
         dom.lanUploadSharePublic?.removeEventListener("change", clearUnchangedError);
         dom.lanUploadMessage?.removeEventListener("input", onMessageInput);
         dom.lanUploadMessage?.removeEventListener("invalid", onMessageInvalid);
-        dom.lanUploadClassify?.removeEventListener("change", onClassifyChange);
         dlg.removeEventListener("cancel", onDialogCancel);
       };
       const finish = (value) => {
@@ -8876,17 +8825,6 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       };
       const onMessageInput = () => setMessageErrorVisible(false);
       const onMessageInvalid = () => setMessageErrorVisible(true);
-      const setClassifyErrorVisible = (visible) => {
-        if (dom.lanUploadClassifyError) dom.lanUploadClassifyError.hidden = !visible;
-        dom.lanUploadClassify?.setAttribute("aria-invalid", visible ? "true" : "false");
-      };
-      const onClassifyChange = () => {
-        clearUnchangedError();
-        setClassifyErrorVisible(false);
-        if (dom.lanUploadClassify) {
-          dom.lanUploadClassify.title = dom.lanUploadClassify.selectedOptions?.[0]?.textContent || "";
-        }
-      };
       const onSubmit = (event) => {
         event.preventDefault();
         const messageInfo = String(dom.lanUploadMessage?.value || "").trim();
@@ -8896,12 +8834,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
           return;
         }
         const shareToOthers = dom.lanUploadSharePublic?.checked === true;
-        const classifyId = toNum(dom.lanUploadClassify?.value, 0);
-        if (shareToOthers && classifyId <= 0) {
-          setClassifyErrorVisible(true);
-          dom.lanUploadClassify?.focus?.();
-          return;
-        }
+        const classifyId = shareToOthers ? USER_CREATIONS_CLASSIFY_ID : 0;
         if (isUpdate && !hasContentChanges && shareToOthers === previousShareToOthers &&
             (!shareToOthers || classifyId === previousClassifyId)) {
           if (dom.lanUploadUnchangedError) dom.lanUploadUnchangedError.hidden = false;
@@ -8909,7 +8842,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
         }
         finish({
           shareToOthers,
-          classifyId: shareToOthers ? classifyId : 0,
+          classifyId,
           messageInfo: isUpdate ? messageInfo : ""
         });
       };
@@ -8919,7 +8852,6 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       dom.lanUploadSharePublic?.addEventListener("change", clearUnchangedError);
       dom.lanUploadMessage?.addEventListener("input", onMessageInput);
       dom.lanUploadMessage?.addEventListener("invalid", onMessageInvalid);
-      dom.lanUploadClassify?.addEventListener("change", onClassifyChange);
       dlg.addEventListener("cancel", onDialogCancel);
       dlg.showModal();
       if (isUpdate) dom.lanUploadMessage?.focus?.();

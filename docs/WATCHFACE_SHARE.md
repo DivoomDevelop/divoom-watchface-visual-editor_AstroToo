@@ -4,9 +4,9 @@
 
 ## 使用
 
-选择真实 LAN 设备。没有设备 `ClockId` 的设计使用「创建新表盘」；已有 `ClockId` 的设计使用同一位置的「应用表盘配置」。配置未变化时按钮不可用。创建成功后再点「上传表盘」。请先选择边长不超过 500 像素的正方形 APP 预览图。PC 工具会根据它生成 60×60 像素的 JPG 设备预览图。上传确认框可选择是否分享给其他用户：公开分享必须从模板分类中选择一个分类，并进入管理员审核；不公开时仅自己可用。表盘未变化时不能重复上传。
+选择真实 LAN 设备。没有设备 `ClockId` 的设计使用「创建新表盘」；已有 `ClockId` 的设计使用同一位置的「应用表盘配置」。配置未变化时按钮不可用。创建成功后再点「上传表盘」。请先选择边长不超过 500 像素的正方形 APP 预览图。PC 工具会根据它生成 60×60 像素的 JPG 设备预览图。在上传确认框勾选「分享给其他用户使用」时，表盘会自动提交到「用户原创作品」分类并进入管理员审核。取消勾选时仅自己可用。表盘未变化时不能重复上传。
 
-首次成功后，PC 按 `DeviceId + ClockId` 记录线上状态，按钮改为「更新线上表盘」。从真机同步回来的表盘也会根据服务器记录识别为更新，并沿用服务器的公开状态和模板分类。更新必须填写更新说明，该说明通过 `MessageInfo` 提交服务器。内容未变化时仍可打开更新确认框，调整是否分享给其他用户或模板分类；内容和分享设置均未变化时不会重复提交。
+首次成功后，PC 按 `DeviceId + ClockId` 记录线上状态，按钮改为「更新线上表盘」。从真机同步回来的表盘也会根据服务器记录识别为更新，并沿用服务器的公开状态。更新必须填写更新说明，通过 `MessageInfo` 提交服务器。内容未变化时也可以调整是否分享，或提交更新将已公开到其他分类的表盘移到「用户原创作品」。内容、分享状态和公开分类均未变化时不会重复提交。
 
 需要升级支持 `SupportsClockShare` 的真机固件。PC 默认使用真实设备列表；仿真开关仍在 `src/editor/simulatedDevice.js`。
 
@@ -30,7 +30,7 @@
 1. `Device/GetLanCapabilities` 检查 `SupportsClockShare: true`。
 2. PC 将元素素材逐个 POST 到 `/upload_local_asset`，首段 JSON 为 `Device/UploadLocalAsset`，第二段为图片；以返回的 `local://...` 引用提交创建/修改配置。每个引用只绑定一次。真机不支持 tar/gzip 素材包。
 3. 当前配置同步成功后，PC 工具用选择的 APP 预览图生成 60×60 像素的 JPG 并上传，通过 `Device/PatchLocalClockInfo` 的 `PreviewImage`（local 引用）和 `ClockName`（1–63 UTF-8 字节）保存。该过程沿用真机本地事务，失败保留旧文件和配置。
-4. PC POST `/divoom_api`：`{"Command":"Device/ShareLocalClock","ClockId":123,"ShareToOthers":true,"ClassifyId":30,"MessageInfo":"本次更新说明"}`。`ShareToOthers=true` 时 `ClassifyId` 必填；首次上传的 `MessageInfo` 可为空，更新时 PC 强制填写。
+4. PC POST `/divoom_api`：`{"Command":"Device/ShareLocalClock","ClockId":123,"ShareToOthers":true,"ClassifyId":62,"MessageInfo":"本次更新说明"}`。公开时固定提交「用户原创作品」的 `ClassifyId: 62`，私有时提交 `ClassifyId: 0`。首次上传的 `MessageInfo` 可为空，更新时 PC 强制填写。
 5. 真机利用 SHA-256 内容摘要和 `/userdata/lan/shared/<sha256>.id` 上传记录跳过已成功上传的相同内容。替换文件会产生新摘要；部分失败后的重试会复用此前成功的上传。
 6. 所有资源成功后，真机使用 `DIVOOM_NET_COMM_DEVICE_UPDATE_CLOCK_INFO`（`Channel/Upload_device_clock_info`）上传已替换为服务器 FileId 的配置，并附带数值 `Status`（公开待管理员审核为 `2`，不公开为 `0`）、`ClassifyId` 和 `MessageInfo`，等待服务器明确 `ReturnCode: 0`。本地配置的离线资源引用不被服务器引用覆盖。旧版固件若仍发送 `1`，界面会按服务器语义显示「待用户回复」，需升级真机固件。
 7. 成功返回 `ReturnCode: 0, Shared: true, ClockId, Status, ClassifyId, MessageInfo, UploadedFiles, ReusedFiles, DeletedFiles`；文件失败或服务器未确认时返回失败，PC 不显示上传成功。

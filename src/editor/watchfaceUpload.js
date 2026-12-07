@@ -1,6 +1,7 @@
 import { encodeCanvasForAstroToo } from "./deviceJpegEncoder.js";
 
 export const APP_PREVIEW_MAX_DIMENSION = 500;
+export const USER_CREATIONS_CLASSIFY_ID = 62;
 const DEVICE_PREVIEW_SIZE = 60;
 
 function positiveInt(value) {

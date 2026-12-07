@@ -1047,8 +1047,7 @@ button:disabled {
 }
 
 .lan-dialog-field input,
-.lan-dialog-field textarea,
-.lan-dialog-field select {
+.lan-dialog-field textarea {
   padding: 8px 10px;
   border-radius: 6px;
   border: 1px solid var(--line);
@@ -1056,10 +1055,6 @@ button:disabled {
   color: var(--text);
   font-size: 14px;
   resize: vertical;
-}
-
-.lan-upload-classify-field {
-  margin-top: 12px;
 }
 
 .lan-dialog-actions {
