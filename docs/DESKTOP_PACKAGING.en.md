@@ -4,6 +4,10 @@
 
 The Windows and macOS installers each contain one multilingual app. There are no separate Chinese and English DMGs. On first launch, the editor selects its interface language from the system language when supported. Users can change the language in the editor; that choice is saved for subsequent launches. The installer or macOS Finder interface may use a different language from the editor.
 
+## In-app updates
+
+The desktop editor checks GitHub Releases at startup and displays an update banner at the top of the main window when a newer version is available. The banner identifies prereleases. You can also select **Check for updates** in the main toolbar. On an installed Windows x64 copy, selecting **Update now** downloads the installer in the background, verifies it, and starts the upgrade. An unpacked Windows copy opens the installer wizard. On macOS, the banner opens the matching release so you can install the DMG for your Mac.
+
 ## Windows
 
 The x64 NSIS setup file is named `AstroToo-Watchface-Editor-<version>-win-x64-setup.exe`. The wizard offers installation for the current user or all users and allows a custom destination. Electron and the app assets are included. Users do not need Node.js, Python, Vite, or a separate browser.

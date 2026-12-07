@@ -3357,6 +3357,11 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     aboutIntro: byId("about-intro"),
     aboutDblhint: byId("about-dblhint"),
     aboutVersionLine: byId("about-version-line"),
+    desktopUpdateBanner: byId("desktop-update-banner"),
+    desktopUpdateStatus: byId("desktop-update-status"),
+    desktopUpdateCheck: byId("desktop-update-check"),
+    desktopUpdateApply: byId("desktop-update-apply"),
+    desktopUpdateDismiss: byId("desktop-update-dismiss"),
     aboutModeLabel: byId("about-mode-label"),
     aboutModeToggle: byId("about-mode-toggle"),
     aboutDoubleclickZone: byId("about-doubleclick-zone"),
@@ -3884,13 +3889,98 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     refreshSidebarBrowseChrome();
   }
 
+  let desktopUpdateState;
+  let desktopUpdateRequested = false;
+  let desktopUpdateManualCheck = false;
+  let desktopUpdateBlocked = false;
+
+  function refreshDesktopUpdateUi() {
+    const state = desktopUpdateState;
+    setNodeText(dom.aboutVersionLine, state?.currentVersion
+      ? t("about.desktopVersion", { version: state.currentVersion, build: APP_BUILD_NUMBER })
+      : t("about.versionLine", { version: APP_BUILD_NUMBER }));
+    if (!dom.desktopUpdateBanner || !state?.enabled) return;
+    const canApply = ["available", "ready", "applyFailed"].includes(state.status);
+    const busy = desktopUpdateRequested || ["downloading", "installing"].includes(state.status);
+    const manualResult = desktopUpdateManualCheck && ["current", "checkFailed"].includes(state.status);
+    const status = desktopUpdateBlocked ? "saveFirst"
+      : state.status === "available" && state.prerelease ? "prerelease" : state.status;
+    dom.desktopUpdateBanner.hidden = !(canApply || busy || manualResult ||
+      (desktopUpdateManualCheck && state.status === "checking"));
+    setNodeText(dom.desktopUpdateStatus, t(`desktopUpdate.${status}`, state));
+    dom.desktopUpdateCheck.hidden = false;
+    dom.desktopUpdateCheck.disabled = busy || state.status === "checking" || state.status === "ready";
+    setNodeText(dom.desktopUpdateCheck, t("desktopUpdate.check"));
+    dom.desktopUpdateApply.hidden = !canApply || busy;
+    setNodeText(dom.desktopUpdateApply, t(state.status === "ready" ? "desktopUpdate.continue"
+      : state.canInstall ? "desktopUpdate.install" : "desktopUpdate.downloadPage"));
+    dom.desktopUpdateDismiss.hidden = !manualResult;
+    setNodeText(dom.desktopUpdateDismiss, t("about.close"));
+  }
+
+  function wireDesktopUpdateUi() {
+    const updates = window.desktopUpdates;
+    if (!updates || !dom.desktopUpdateBanner) return;
+    const showState = (state) => {
+      desktopUpdateState = state;
+      refreshDesktopUpdateUi();
+    };
+    const showError = (status) => showState({ ...desktopUpdateState, status });
+    updates.onState(showState);
+    void updates.getState().then(showState).catch(console.error);
+    dom.desktopUpdateCheck.addEventListener("click", async () => {
+      desktopUpdateManualCheck = true;
+      desktopUpdateBlocked = false;
+      await updates.check().then(showState).catch(() => showError("checkFailed"));
+    });
+    dom.desktopUpdateDismiss.addEventListener("click", () => {
+      desktopUpdateManualCheck = false;
+      refreshDesktopUpdateUi();
+    });
+    dom.desktopUpdateApply.addEventListener("click", async () => {
+      if (desktopUpdateRequested) return;
+      desktopUpdateRequested = true;
+      desktopUpdateBlocked = false;
+      refreshDesktopUpdateUi();
+      try {
+        if (desktopUpdateState.status !== "ready") showState(await updates.apply());
+        if (desktopUpdateState.status !== "ready") return;
+        if (isWorkspaceDirtyUnsaved() || lanShareBusy || lanSyncBusy) {
+          desktopUpdateBlocked = true;
+          return;
+        }
+        const editorPanels = [dom.mainLayout, dom.desktopUpdateCheck.closest("header")];
+        const previousInert = editorPanels.map(panel => panel.inert);
+        editorPanels.forEach(panel => { panel.inert = true; });
+        try {
+          if (activeLocalWatchfaceId && isWorkspaceDirtyVsBaseline() &&
+              await flushPersistActiveWorkspace() !== true) {
+            desktopUpdateBlocked = true;
+            return;
+          }
+          showState(await updates.install());
+        } finally {
+          if (desktopUpdateState.status !== "installing") {
+            editorPanels.forEach((panel, index) => { panel.inert = previousInert[index]; });
+          }
+        }
+      } catch {
+        desktopUpdateBlocked = desktopUpdateState.status === "ready";
+        if (!desktopUpdateBlocked) showError("applyFailed");
+      } finally {
+        desktopUpdateRequested = false;
+        refreshDesktopUpdateUi();
+      }
+    });
+  }
+
   function refreshAboutDialogsI18n() {
     if (dom.aboutTitle) setNodeText(dom.aboutTitle, t("about.title"));
     if (dom.aboutIntro) setNodeText(dom.aboutIntro, t("about.intro"));
     if (dom.aboutDblhint) setNodeText(dom.aboutDblhint, t("about.dblhint"));
-    if (dom.aboutVersionLine) setNodeText(dom.aboutVersionLine, t("about.versionLine", { version: APP_BUILD_NUMBER }));
     if (dom.aboutDoubleclickZone)
       dom.aboutDoubleclickZone.setAttribute("aria-label", t("about.dblAria"));
+    refreshDesktopUpdateUi();
     if (dom.btnAbout) setNodeText(dom.btnAbout, t("about.open"));
     if (dom.aboutClose) setNodeText(dom.aboutClose, t("about.close"));
     syncEditorModeUi();
@@ -11255,6 +11345,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
 
   function bindEvents() {
     wireLocalWatchDialogs();
+    wireDesktopUpdateUi();
     wireAboutAdminUi();
 
     if (dom.appModeLocal) {

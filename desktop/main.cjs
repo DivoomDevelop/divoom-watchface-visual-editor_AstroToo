@@ -1,6 +1,7 @@
 const path = require("node:path");
-const { app, BrowserWindow, net, protocol } = require("electron");
+const { app, BrowserWindow, ipcMain, net, protocol, shell } = require("electron");
 const { APP_ORIGIN, handleAppRequest } = require("./routes.cjs");
+const { createDesktopUpdater } = require("./updates.cjs");
 
 protocol.registerSchemesAsPrivileged([
   { scheme: "astrotoo", privileges: { standard: true, secure: true, supportFetchAPI: true } }
@@ -20,6 +21,7 @@ function createWindow() {
     minHeight: 680,
     show: false,
     webPreferences: {
+      preload: path.join(__dirname, "preload.cjs"),
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
@@ -47,7 +49,25 @@ if (hasInstanceLock) {
     const bundleRoot = path.join(app.getAppPath(), "dist");
     const assetRoot = path.join(app.getPath("userData"), "downloaded-assets");
     protocol.handle("astrotoo", (request) => handleAppRequest(request, { bundleRoot, assetRoot, net }));
+    const updates = createDesktopUpdater({
+      app, shell, fetch: (url, options) => net.fetch(url, options),
+      notify: (state) => mainWindow?.webContents.send("desktop-update:state", state)
+    });
+    const updateCommands = {
+      "desktop-update:get-state": updates.getState,
+      "desktop-update:check": updates.check,
+      "desktop-update:apply": updates.apply,
+      "desktop-update:install": updates.install
+    };
+    for (const [channel, handler] of Object.entries(updateCommands)) {
+      ipcMain.handle(channel, (event) => {
+        if (event.sender !== mainWindow?.webContents || event.senderFrame?.parent ||
+            event.senderFrame?.url !== `${APP_ORIGIN}/`) throw new Error("Invalid desktop update request");
+        return handler();
+      });
+    }
     createWindow();
+    void updates.check();
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
     });

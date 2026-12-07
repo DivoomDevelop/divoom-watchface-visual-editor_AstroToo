@@ -75,6 +75,24 @@ body.page-root {
   margin-top: 10px;
 }
 
+.desktop-update-banner:not([hidden]) {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--accent);
+  background: var(--accent-tint);
+  color: var(--text-strong);
+}
+
+.desktop-update-banner p {
+  margin: 0;
+  font-weight: 600;
+}
+
 .app-mode-strip {
   flex-shrink: 0;
   display: flex;
