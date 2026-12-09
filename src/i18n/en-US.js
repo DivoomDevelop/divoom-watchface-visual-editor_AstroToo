@@ -31,7 +31,6 @@ const enUS = Object.freeze({
   "ui.label.descUser": "Description (copied to Chinese and English)",
   "ui.label.requestUrl": "Request URL (RequestUrlAddr)",
   "ui.label.requestTime": "Request interval (seconds, RequestTime)",
-  "ui.btn.requestHelp": "How to use",
   "ui.bg.localFileHint": "Local file ({name})",
   "ui.appPreview.localFileHint": "Local file ({name})",
   "ui.appPreview.requirement": "Select a square image no larger than 500 × 500 px before uploading. The editor generates a 60 × 60 px JPG device preview.",

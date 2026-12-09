@@ -45,7 +45,7 @@ const end = source.indexOf("  /** 顶部下拉是否已选具体设备", start);
 assert(start >= 0 && end > start);
 const functions = source.slice(start, end);
 
-function makeSession(record, dial = "original dial", preview = "preview") {
+function makeSession(record, dial = "original dial", preview = "preview", request = {}) {
   let deviceId = 300426474;
   let deviceContent = dial;
   let uploadContent = `${dial} + ${preview}`;
@@ -62,6 +62,7 @@ function makeSession(record, dial = "original dial", preview = "preview") {
     activeLocalWatchfaceId: "local-design",
     activeDeviceClockIds: record?.deviceClockIds || {},
     getDeviceClockId: (bindings, id) => Number(bindings?.[id] || 0),
+    getLanRequestFields: () => request,
     getLanDeviceSnapshot: () => deviceContent,
     getLanUploadSnapshot: () => uploadContent,
     resolveClockBindingDeviceId: () => deviceId,
@@ -190,6 +191,22 @@ assert.equal(dirtyRestoredAsset.context.hasLanDeviceChanges(), true);
 dirtyRestoredAsset.editDial("original dial + stable-image-key");
 assert.equal(dirtyRestoredAsset.context.hasLanDeviceChanges(), false,
   "dirty restored text edit must become clean when reverted with the persisted image key");
+
+const request = { RequestUrlAddr: "localrequest", RequestTime: 10 };
+const requestDial = JSON.stringify({ request, items: [] });
+const legacyAppliedRequest = makeSession({
+  deviceClockIds: { 300426474: 60003 },
+  lanActionRevisions: {
+    device: 1,
+    appliedByDevice: { 300426474: 1 },
+    deviceSnapshots: { 300426474: JSON.stringify({ items: [] }) }
+  }
+}, requestDial, "preview", request);
+assert.equal(legacyAppliedRequest.context.hasLanDeviceChanges(), true,
+  "an older editor never deployed the saved request configuration");
+legacyAppliedRequest.context.captureLanBaseline();
+assert.equal(makeSession(legacyAppliedRequest.saveRecord(), requestDial, "preview", request)
+  .context.hasLanDeviceChanges(), false, "an applied request stays clean after reopening");
 assert.equal(dirtyRestoredAsset.context.hasLanUploadChanges(), false);
 
 console.log("PASS: no-change gating, persistent multi-device revisions, edit/revert, preview-only edits");

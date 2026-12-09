@@ -31,7 +31,6 @@ const zhCN = Object.freeze({
   "ui.label.descUser": "表盘描述（同步到中文和英文）",
   "ui.label.requestUrl": "请求 URL（RequestUrlAddr）",
   "ui.label.requestTime": "请求间隔（秒，RequestTime）",
-  "ui.btn.requestHelp": "使用说明",
   "ui.bg.localFileHint": "本地文件 ({name})",
   "ui.appPreview.localFileHint": "本地文件 ({name})",
   "ui.appPreview.requirement": "上传前请选择边长不超过 500 像素的正方形图片。工具会自动生成 60 × 60 像素的 JPG 设备预览图。",

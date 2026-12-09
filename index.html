@@ -130,13 +130,13 @@
           <div class="field-row">
             <div class="user-request-label-row">
               <label id="lbl-request-url" for="txt-request-url">请求 URL</label>
-              <a id="btn-request-help" class="btn-ghost" href="./custom-url-help.html" target="_blank" rel="noopener noreferrer">使用说明</a>
+              <button id="btn-request-help" type="button" class="btn-ghost" aria-haspopup="dialog" aria-controls="request-help-dialog">使用说明</button>
             </div>
             <input id="txt-request-url" type="text" placeholder="https://example.com/watchface.json 或 localrequest" spellcheck="false" autocomplete="off" />
           </div>
           <div class="field-row">
             <label id="lbl-request-time" for="txt-request-time">请求间隔（秒）</label>
-            <input id="txt-request-time" type="number" min="10" step="1" inputmode="numeric" placeholder="1800" />
+            <input id="txt-request-time" type="number" min="10" max="2147483647" step="1" inputmode="numeric" placeholder="1800" />
           </div>
         </div>
       </section>
@@ -284,6 +284,56 @@
       <div class="lan-dialog-actions lan-message-dialog__actions">
         <button type="button" id="lan-message-dialog-ok" class="btn-primary"></button>
       </div>
+    </div>
+  </dialog>
+
+  <dialog id="request-help-dialog" class="lan-dialog request-help-dialog" aria-labelledby="request-help-title">
+    <header class="request-help-header">
+      <h2 id="request-help-title" data-help="title"></h2>
+      <form method="dialog">
+        <button type="submit" class="btn-ghost" data-help="close"></button>
+      </form>
+    </header>
+    <div class="request-help-content" role="region" aria-labelledby="request-help-title" tabindex="0" autofocus>
+      <p data-help="intro"></p>
+      <p class="request-help-note" data-help="interval"></p>
+
+      <section>
+        <h3 data-help="lanTitle"></h3>
+        <p data-help="lanIntro"></p>
+        <pre tabindex="0"><code id="request-help-lan-json"></code></pre>
+        <p data-help="lanSend"></p>
+        <pre tabindex="0"><code>curl.exe -X POST "http://DEVICE_IP:9000/divoom_api" -H "Content-Type: application/json" --data-binary "@local-data.json"</code></pre>
+      </section>
+
+      <section>
+        <h3 data-help="urlTitle"></h3>
+        <p data-help="urlIntro"></p>
+        <pre tabindex="0"><code id="request-help-url-json"></code></pre>
+        <p data-help="urlExample"></p>
+      </section>
+
+      <section>
+        <h3 data-help="cycleTitle"></h3>
+        <p data-help="cycleIntro"></p>
+        <pre tabindex="0"><code id="request-help-cycle-json"></code></pre>
+        <p data-help="cycleTiming"></p>
+        <p data-help="cycleMultiple"></p>
+      </section>
+
+      <section>
+        <h3 id="request-help-mapping-title" data-help="mappingTitle"></h3>
+        <p data-help="mappingIntro"></p>
+        <div class="request-help-table" role="region" aria-labelledby="request-help-mapping-title" tabindex="0">
+          <table>
+            <thead>
+              <tr><th scope="col" data-help="jsonField"></th><th scope="col" data-help="element"></th><th scope="col">disp</th><th scope="col" data-help="purpose"></th></tr>
+            </thead>
+            <tbody id="request-help-mapping"></tbody>
+          </table>
+        </div>
+        <p data-help="limits"></p>
+      </section>
     </div>
   </dialog>
 

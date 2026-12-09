@@ -1797,6 +1797,109 @@ button:hover:not(:disabled),
   color: var(--text);
 }
 
+.request-help-dialog {
+  width: min(840px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+}
+
+.request-help-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.request-help-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.request-help-header h2 {
+  margin: 0;
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+
+.request-help-header form {
+  padding: 0;
+}
+
+.request-help-content {
+  overflow: auto;
+  padding: 16px 20px 20px;
+  font-size: 14px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.request-help-content:focus-visible {
+  outline-offset: -2px;
+}
+
+.request-help-content section {
+  margin-top: 24px;
+}
+
+.request-help-content h3 {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+
+.request-help-content p {
+  margin: 0 0 12px;
+}
+
+.request-help-note {
+  padding: 10px 12px;
+  border-inline-start: 3px solid var(--accent);
+  background: var(--accent-tint);
+}
+
+.request-help-content pre,
+.request-help-table {
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.request-help-content pre {
+  padding: 12px;
+  background: var(--bg);
+  overflow-wrap: normal;
+}
+
+.request-help-table {
+  margin-bottom: 12px;
+}
+
+.request-help-table table {
+  width: 100%;
+  min-width: 560px;
+  border-collapse: collapse;
+}
+
+.request-help-table th,
+.request-help-table td {
+  padding: 6px 10px;
+  text-align: start;
+  border-bottom: 1px solid var(--line);
+}
+
+.request-help-table th {
+  background: var(--bg-soft);
+}
+
+.request-help-table td code {
+  white-space: nowrap;
+}
+
+.request-help-table tr:last-child td {
+  border-bottom: 0;
+}
+
 .about-dialog,
 .admin-password-dialog {
   padding: 28px;

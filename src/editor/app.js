@@ -9,6 +9,7 @@ import {
   getLocaleCode,
   t
 } from "../i18n/index.js";
+import { getRequestHelpCopy, renderRequestHelp } from "./request-help.js";
 import {
   initializeWatchfacesStore,
   listWatchfaces,
@@ -3251,6 +3252,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     lblRequestUrl: byId("lbl-request-url"),
     lblRequestTime: byId("lbl-request-time"),
     btnRequestHelp: byId("btn-request-help"),
+    requestHelpDialog: byId("request-help-dialog"),
     descCnRow: byId("desc-cn-row"),
     descEnRow: byId("desc-en-row"),
     descUserRow: byId("desc-user-row"),
@@ -4133,7 +4135,8 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     if (dom.lblDescUser) setNodeText(dom.lblDescUser, t("ui.label.descUser"));
     if (dom.lblRequestUrl) setNodeText(dom.lblRequestUrl, t("ui.label.requestUrl"));
     if (dom.lblRequestTime) setNodeText(dom.lblRequestTime, t("ui.label.requestTime"));
-    if (dom.btnRequestHelp) setNodeText(dom.btnRequestHelp, t("ui.btn.requestHelp"));
+    if (dom.btnRequestHelp) setNodeText(dom.btnRequestHelp, getRequestHelpCopy(getLocaleCode()).button);
+    if (dom.requestHelpDialog?.open) renderRequestHelp(dom.requestHelpDialog, getLocaleCode(), DISP_NAME_MAP);
     setNodeText(dom.secItemlistTitle, t("ui.sec.items"));
     setNodeText(dom.secEditorTitle, t("ui.sec.editor"));
 
@@ -4333,6 +4336,19 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     return merged;
   }
 
+  function isValidRequestTime(seconds) {
+    return Number.isInteger(seconds) && seconds >= 10 && seconds <= 0x7fffffff;
+  }
+
+  function getLanRequestFields() {
+    if (!isUserMode()) return {};
+    const url = String(state.config.RequestUrlAddr ?? "").trim();
+    const seconds = Number(state.config.RequestTime);
+    return url
+      ? { RequestUrlAddr: url, RequestTime: isValidRequestTime(seconds) ? seconds : 1800 }
+      : { RequestUrlAddr: "" };
+  }
+
   function syncUserRequestAppConfig() {
     const config = state.config;
     if (!config || typeof config !== "object") return;
@@ -4351,7 +4367,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       }
       return;
     }
-    const seconds = Number.isSafeInteger(Number(config.RequestTime)) && Number(config.RequestTime) >= 10
+    const seconds = isValidRequestTime(Number(config.RequestTime))
       ? Number(config.RequestTime) : 1800;
     config.RequestTime = seconds;
     const app = {
@@ -4720,6 +4736,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     });
     return JSON.stringify({
       name: creating ? resolveLanDeviceCreateClockName() : "",
+      request: getLanRequestFields(),
       items,
       background: lanAssetKey(state.backgroundImage),
       itemAssets: state.config.ItemList.map((item) => lanAssetKey(getLocalDispAsset(item)))
@@ -4808,6 +4825,20 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     }
     if (lanDeviceRevision > (lanDeviceAppliedRevisions.get(deviceId) || 0) && !revisions?.deviceSnapshots?.[deviceId]) lanDeviceBaselineSnapshots.delete(deviceId);
     if (lanUploadRevision > (lanUploadedRevisions.get(deviceId) || 0) && !revisions?.uploadSnapshots?.[deviceId]) lanUploadBaselineSnapshots.delete(deviceId);
+    if (getLanRequestFields().RequestUrlAddr) {
+      for (const id of Object.keys(activeDeviceClockIds).map(Number)) {
+        const savedSnapshot = revisions?.deviceSnapshots?.[id];
+        let includedRequest = false;
+        try {
+          includedRequest = Object.hasOwn(JSON.parse(savedSnapshot), "request");
+        } catch { /* Older records may have no LAN snapshot. */ }
+        if (includedRequest) continue;
+        // Older versions indicated success without sending the request fields.
+        lanDeviceRevision = Math.max(1, lanDeviceRevision);
+        lanDeviceAppliedRevisions.set(id, 0);
+        lanDeviceBaselineSnapshots.delete(id);
+      }
+    }
     rebaseCleanLanAssetSnapshots();
     refreshLanActionButtons();
   }
@@ -7920,6 +7951,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       NameCn: name,
       NameEn: name,
       ClockId: 0,
+      ...getLanRequestFields(),
       ItemList: itemListWithLanItemIds(state.config.ItemList),
       ItemIdList: [...state.config.ItemIdList]
     };
@@ -8759,6 +8791,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       syncItemIdList();
       const clockId = toNum(state.config.ClockId, 0);
       const clockSel = clockId > 0 ? { ClockId: clockId } : { UseCurrentDisplayClock: true };
+      const requestFields = getLanRequestFields();
       const deviceItems = await fetchLanEditableClockItemsOrThrow(clockSel);
       const userPickedLeafMap = collectLanUserPickedDispAssetLeaves();
       const cmp = computeLanItemPatchList(state.config.ItemList, deviceItems, userPickedLeafMap);
@@ -8789,6 +8822,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
           ReturnCode: 0,
           DialAssets: dialPack.dialAssets,
           ...clockSel,
+          ...requestFields,
           ItemList: sanitizedFull.items,
           ItemIdList: [...state.config.ItemIdList]
         };
@@ -8818,7 +8852,8 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
           Command: "Device/PatchLocalClockInfo",
           ReturnCode: 0,
           DialAssets: dialPack.dialAssets,
-          ...clockSel
+          ...clockSel,
+          ...requestFields
         };
         if (cmp.patches.length > 0) meta.ItemPatchList = cmp.patches;
         logLanMultipartMetadata("PatchLocalClockInfo (surgical)", meta);
@@ -8828,6 +8863,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
           Command: "Device/PatchLocalClockInfo",
           ReturnCode: 0,
           ...clockSel,
+          ...requestFields,
           ItemPatchList: cmp.patches
         };
         logLanMultipartMetadata("PatchLocalClockInfo (json-only)", meta);
@@ -11495,6 +11531,13 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       if (dom.txtDescEn) dom.txtDescEn.value = dom.txtDescUser.value;
       onLocalConfigEdited();
     });
+    dom.btnRequestHelp?.addEventListener("click", () => {
+      const dialog = dom.requestHelpDialog;
+      if (!dialog || dialog.open) return;
+      renderRequestHelp(dialog, getLocaleCode(), DISP_NAME_MAP);
+      dialog.showModal();
+      dialog.querySelector(".request-help-content").scrollTop = 0;
+    });
     dom.txtRequestUrl?.addEventListener("input", () => {
       if (!state.config || typeof state.config !== "object") return;
       const value = dom.txtRequestUrl.value.trim();
@@ -11508,7 +11551,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     const onRequestTimeInput = () => {
       if (!state.config || typeof state.config !== "object") return;
       const raw = dom.txtRequestTime.value.trim();
-      if (!/^[1-9]\d*$/.test(raw) || !Number.isSafeInteger(Number(raw)) || Number(raw) < 10) return;
+      if (!/^[1-9]\d*$/.test(raw) || !isValidRequestTime(Number(raw))) return;
       state.config.RequestTime = Number(raw);
       syncUserRequestAppConfig();
       onLocalConfigEdited();
@@ -11518,7 +11561,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       if (!state.config || typeof state.config !== "object") return;
       const raw = dom.txtRequestTime.value.trim();
       if (raw) {
-        if (/^[1-9]\d*$/.test(raw) && Number.isSafeInteger(Number(raw)) && Number(raw) >= 10) {
+        if (/^[1-9]\d*$/.test(raw) && isValidRequestTime(Number(raw))) {
           onRequestTimeInput();
           return;
         }

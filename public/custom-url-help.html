@@ -30,7 +30,7 @@
   <p class="note">普通 HTTP(S) URL 由设备定时请求；固件将小于 10 秒的间隔改为 1800 秒，建议填写不小于 10 的整数。<code>localrequest</code> 由外部主动推送，请求间隔对它不起作用。浏览器预览不会定时请求 URL。</p>
 
   <h2>localrequest：局域网主动推送</h2>
-  <p>将表盘的请求 URL 填为 <code>localrequest</code> 后，设备不发起 HTTP 请求。设备局域网接口使用 <strong>9000 端口</strong>；发送方将下列 JSON 作为请求体 POST 到 <code>http://设备IP:9000/divoom_api</code>。<code>DeviceId</code> 和 <code>ClockId</code> 必须是整数，分别填写目标设备 ID 和正在显示的表盘 ID；其余 <code>AppName</code>、<code>DispData</code> 字段与普通 URL 的返回格式相同。</p>
+  <p>表盘的请求 URL 设为 <code>localrequest</code> 后，向 <code>http://DEVICE_IP:9000/divoom_api</code> 发送 POST 请求，使用下方 JSON 作为请求体。<code>AppName</code> 和 <code>DispData</code> 的格式与 HTTP 响应相同。</p>
   <pre><code>{
   "Command": "Device/UpdatePCParaInfo",
   "ReturnCode": 0,
@@ -42,7 +42,8 @@
     { "AppTitle": "湿度", "AppData": "62%" }
   ]
 }</code></pre>
-  <p>将示例保存为 <code>local-data.json</code>，替换实际设备和表盘 ID 后，可用 <code>curl.exe -X POST "http://设备IP:9000/divoom_api" -H "Content-Type: application/json" --data-binary "@local-data.json"</code> 发送。设备只会更新当前已加载、类型为 33 且 URL 恰好为 <code>localrequest</code> 的匹配表盘；设备 ID 或表盘 ID 不匹配时不会更新显示。每次数据变化时重新发送完整 JSON。</p>
+  <p>将示例保存为 <code>local-data.json</code>，填写目标设备的整数 <code>DeviceId</code>，并将命令中的 <code>DEVICE_IP</code> 替换为设备 IP。<code>ClockId</code> 可以省略。传入时必须是当前表盘的整数 ID。设备只更新当前正在显示的、类型为 33 且 URL 为 <code>localrequest</code> 的表盘。数据变化后重新发送完整 JSON。</p>
+  <pre><code>curl.exe -X POST "http://DEVICE_IP:9000/divoom_api" -H "Content-Type: application/json" --data-binary "@local-data.json"</code></pre>
 
   <h2>URL 返回格式</h2>
   <p>请求地址应返回有效 JSON 对象。顶层 <code>AppName</code> 是应用名称；<code>DispData</code> 必须是非空数组。数组中的每一项用字符串 <code>AppTitle</code> 表示标题，用字符串 <code>AppData</code> 表示数值或文本。固件按数组顺序取值，从第 0 项开始。</p>
@@ -65,8 +66,8 @@
     { "AppTitle": "湿度", "AppData": "湿度 62%" }
   ]
 }</code></pre>
-  <p>只有一个 <code>APP_CON_DATA</code> 元素时，按当前固件逻辑通常连续 10 次显示第一项；第 11 次刷新时，如果第二项非空，就显示第二项一次，然后重新计数。常规显示刷新间隔为 6 秒，收到新数据也可能触发刷新。这个显示节奏不等于上方填写的 URL 请求间隔；若只返回一项或第二项为空，元素会一直显示第一项。</p>
-  <p>添加多个 <code>APP_CON_DATA</code> 元素时，它们共享前两项数据和切换计数，不会按元素顺序分别对应 <code>DispData[0]</code>、<code>DispData[1]</code> 等项，也不能保证同时显示第二项。若要在不同位置固定显示不同返回值，请使用 <code>APP_ITEM_DATA1 (disp 16)</code>、<code>APP_ITEM_DATA2 (disp 38)</code> 等元素。</p>
+  <p>轮播每隔约 6 秒在第一项与第二项之间切换，与 URL 的请求间隔分开计时。如果第二项缺失或为空，则一直显示第一项。</p>
+  <p>多个轮播元素会同步显示同一个值。要在不同位置固定显示不同值，请使用 <code>APP_ITEM_DATA1 (disp 16)</code>、<code>APP_ITEM_DATA2 (disp 38)</code> 等编号元素。</p>
 
   <h2>返回值与显示元素对照</h2>
   <p><code>DispData[i].AppData</code> 对应 <code>APP_ITEM_DATA{i+1}</code>。固件最多有 40 个数据槽。标题显示元素仅提供 1–3 号；其余项的 <code>AppTitle</code> 虽会被解析，但编辑器中没有同编号的标题显示元素。</p>
@@ -75,7 +76,7 @@
       <thead><tr><th>JSON 字段</th><th>显示元素</th><th>disp</th><th>作用</th></tr></thead>
       <tbody id="mapping-rows">
         <tr><td><code>AppName</code></td><td><code>APP_TITLE</code></td><td>35</td><td>应用名称</td></tr>
-        <tr><td><code>DispData[0/1].AppData</code></td><td><code>APP_CON_DATA</code></td><td>42</td><td>可添加多个；共用前两项数据和切换计数</td></tr>
+        <tr><td><code>DispData[0/1].AppData</code></td><td><code>APP_CON_DATA</code></td><td>42</td><td>同步轮播前两项数据</td></tr>
       </tbody>
     </table>
   </div>
