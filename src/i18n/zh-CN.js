@@ -32,7 +32,7 @@ const zhCN = Object.freeze({
   "ui.appPreview.localFileHint": "本地文件 ({name})",
   "ui.appPreview.requirement": "上传表盘前必须选择；图片宽、高均不得超过 480 像素，上传时将自动转换为 WebP。",
   "ui.fileProtocol.title": "无法以「仅双击 index.html」的方式加载字体与模板",
-  "ui.fileProtocol.body": "Chrome、Edge 等浏览器会禁止 file:// 页面读取同目录下的 font、template 等资源。请改用：本文件夹中的 start-local-preview.cmd（将自动打开浏览器，需已安装 Python 3）；或在含有 package.json 的项目根目录运行 npm run preview。",
+  "ui.fileProtocol.body": "Chrome、Edge 等浏览器会禁止 file:// 页面读取字体和模板。请使用桌面应用。开发时可在项目根目录运行 npm run dev。",
   "ui.fileProtocol.dismiss": "知道了",
   "ui.placeholder.configJson": "{\"ClockId\":523,\"ItemList\":[...]}",
 
@@ -324,7 +324,7 @@ const zhCN = Object.freeze({
   "lan.dialog.ok": "确定",
   "lan.err.http": "设备 HTTP 错误 {status}：{text}",
   "lan.err.returnCode": "设备返回错误码 {code}",
-  "lan.err.network": "无法连接设备：{message}。开发时请运行 npm run dev 或 npm run preview，并设置环境变量 DIVOOM_LAN_TARGET（例：http://192.168.1.5:9000）以启用 /divoom-proxy。",
+  "lan.err.network": "无法连接设备：{message}。开发时请运行 npm run dev，并设置环境变量 DIVOOM_LAN_TARGET（例：http://192.168.1.5:9000）以启用 /divoom-proxy。",
   "lan.err.emptyItemList": "ItemList 为空，无法安全下发。请先加载或选择可编辑的表盘。",
   "lan.err.precheckEmptyItemList": "设备当前表盘 ItemList 为空（GetLocalClockInfo）。请先切换到可编辑的本地表盘后再应用；此情况勿自动新建表盘（可用 watchface_set_clock_select）。",
   "lan.err.noLanTarget": "请先在上方「LAN 设备」中选择设备，或为代理配置 LAN 目标地址。",

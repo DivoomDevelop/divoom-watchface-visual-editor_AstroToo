@@ -203,7 +203,7 @@ export default defineConfig(({ mode }) => {
   loadEnv(mode, process.cwd(), "");
   return {
     root: ".",
-    /** 相对路径，便于 dist 整夹拷贝；若要从本机直接打开 HTML，仍需用一键脚本或本地 HTTP（浏览器限制 file:// 读相邻文件）。 */
+    /** 使用相对路径加载桌面端打包资源。 */
     base: "./",
     publicDir: "public",
     plugins: [
@@ -211,11 +211,6 @@ export default defineConfig(({ mode }) => {
       {
         name: "divoom-dynamic-lan-proxy",
         configureServer(server) {
-          server.middlewares.use(createTemplateSyncApiMiddleware());
-          server.middlewares.use(createChinaStoreApiMiddleware());
-          server.middlewares.use(createLanProxyMiddleware());
-        },
-        configurePreviewServer(server) {
           server.middlewares.use(createTemplateSyncApiMiddleware());
           server.middlewares.use(createChinaStoreApiMiddleware());
           server.middlewares.use(createLanProxyMiddleware());
@@ -231,17 +226,6 @@ export default defineConfig(({ mode }) => {
       exclude: ["@jsquash/jpeg"]
     },
     server: {
-      proxy: {
-        "/divoom-cloud-proxy": cloudProxy,
-        "/divoom-cdn-proxy": {
-          target: "https://f.divoom-gz.com",
-          changeOrigin: true,
-          secure: true,
-          rewrite: (p) => p.replace(/^\/divoom-cdn-proxy/, "")
-        }
-      }
-    },
-    preview: {
       proxy: {
         "/divoom-cloud-proxy": cloudProxy,
         "/divoom-cdn-proxy": {

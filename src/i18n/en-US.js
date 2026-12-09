@@ -32,7 +32,7 @@ const enUS = Object.freeze({
   "ui.appPreview.localFileHint": "Local file ({name})",
   "ui.appPreview.requirement": "Required before upload. Width and height must each be at most 480 px; the image is converted to WebP automatically.",
   "ui.fileProtocol.title": "Cannot load fonts/templates from a plain file:// page",
-  "ui.fileProtocol.body": "Chrome, Edge, and most browsers block file:// pages from reading font/, template/, and other files next to index.html. Use start-local-preview.cmd in this folder (opens the browser; needs Python 3), or run npm run preview from the project that contains package.json.",
+  "ui.fileProtocol.body": "Chrome, Edge, and most browsers block file:// pages from reading fonts and templates. Use the desktop app, or run npm run dev from the project directory for development.",
   "ui.fileProtocol.dismiss": "OK",
   "ui.placeholder.configJson": "{\"ClockId\":523,\"ItemList\":[...]}",
 
@@ -326,7 +326,7 @@ const enUS = Object.freeze({
   "lan.dialog.ok": "OK",
   "lan.err.http": "Device HTTP error {status}: {text}",
   "lan.err.returnCode": "Device returned error code {code}",
-  "lan.err.network": "Cannot reach device: {message}. For development run npm run dev or npm run preview and set DIVOOM_LAN_TARGET (e.g. http://192.168.1.5:9000) so /divoom-proxy forwards to the device.",
+  "lan.err.network": "Cannot reach device: {message}. For development run npm run dev and set DIVOOM_LAN_TARGET (e.g. http://192.168.1.5:9000) so /divoom-proxy forwards to the device.",
   "lan.err.emptyItemList": "ItemList is empty; cannot patch safely. Load or switch to an editable watchface first.",
   "lan.err.precheckEmptyItemList": "Device returned an empty ItemList for the current clock (GetLocalClockInfo). Switch to an editable local watchface (e.g. watchface_set_clock_select) before applying; do not auto-create a dial for this case.",
   "lan.err.noLanTarget": "Select a device in「LAN device」above, or set LAN target for the proxy.",

@@ -16,7 +16,6 @@
     "dev": "vite",
     "prebuild": "npm run gen:ai-docs",
     "build": "vite build",
-    "preview": "vite preview",
     "gen:ai-docs": "node scripts/gen-ai-docs.mjs",
     "sync:disp": "node scripts/sync-disp-from-simulator.mjs",
     "version:bump": "node scripts/bump-version.mjs",

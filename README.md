@@ -16,7 +16,7 @@ All installers include 16 offline templates and their resources. Version 0.1.3 (
 
 PC watchface editor for **AstroToo** devices (**480×480** logical canvas). Forked from [divoom-watchface-visual-editor_v2](https://github.com/DivoomDevelop/divoom-watchface-visual-editor_v2).
 
-Vite + ES modules: application source lives under `src/`, large static assets under `public/`, and build output under `dist/`. The build uses **relative asset URLs** (`base: './'`) so you can copy the whole `dist/` folder as-is.
+Vite + ES modules: application source lives under `src/`, large static assets under `public/`, and build output under `dist/`. The build uses relative asset URLs so the desktop app can load the bundled resources.
 
 ## Development
 
@@ -25,87 +25,13 @@ npm install
 npm run dev
 ```
 
-Open `http://127.0.0.1:5173/` in the browser. The app must be served over **HTTP** so `font/` and `template/` can load.
+Open the local URL printed by Vite to preview source changes.
 
 ## Watchface upload and review
 
 The editor can create a watchface on a selected AstroToo, update its device configuration, upload it privately or submit it for public review, and show its current server status in **My designs**. Status is matched by the selected device's `DeviceId` and that design's `ClockId`. An APP preview image (no more than 480×480 pixels) is required for upload and is converted to WebP automatically.
 
-For usage, protocol details, and the `Status` meanings, see [Watchface upload and review (English)](docs/WATCHFACE_SHARE.en.md) or [Watchface upload and review (Chinese)](docs/WATCHFACE_SHARE.md). The feature needs device firmware with `SupportsClockShare` and a Vite-backed HTTP preview for the LAN/cloud proxy routes.
-
-## Build
-
-```bash
-npm run build
-npm run preview
-```
-
-## Windows: one-click launch
-
-The editor **must** be served over **HTTP**. Opening `index.html` directly (`file://`) in Chrome or Edge will **not** load fonts and templates because the browser blocks `fetch()` for those paths.
-
-### Option A — Project root (recommended)
-
-1. Clone or download this repository.
-2. **First time only (optional):** run `npm install` in the project root if you want the script to auto-build when `dist/` is missing.
-3. Double-click `**Open-Editor.cmd`** in the **project root** (same folder as `package.json`).
-
-**What it does**
-
-- If `dist\index.html` is missing and `package.json` is present, it runs `**npm run build`** (requires **Node.js** / `npm` on your PATH).
-- It starts an HTTP server on **port 8765**, then opens your default browser to `http://127.0.0.1:8765/` after a short delay.
-- **Vite preview** is preferred so LAN-device discovery and the cloud/CDN proxy routes remain available.
-- If Vite is unavailable, Python 3 is used only as a static-preview fallback; proxy-dependent features such as device refresh are unavailable in that mode.
-
-**How to stop the server**
-
-Close the minimized “Divoom HTTP” console window, or press **Ctrl+C** in that window.
-
-**Requirements summary**
-
-
-| Situation                         | What you need                                                   |
-| --------------------------------- | --------------------------------------------------------------- |
-| Script should auto-create `dist/` | Node.js + npm; then run once `npm install` in the repo root     |
-| Serve `dist/` with all features   | Node.js + npm + Vite (installed by `npm install`)               |
-| Static preview only               | Python 3 on PATH; proxy-dependent features are unavailable      |
-
-
-### Option B — From `dist/` after build
-
-Running `npm run build` copies `public/start-local-preview.cmd` into `**dist/start-local-preview.cmd`**. Double-clicking that file moves up to the **parent** directory and runs `**Open-Editor.cmd`**, so this **only works** if your layout is:
-
-```text
-<project-root>/
-  Open-Editor.cmd
-  dist/
-    index.html
-    start-local-preview.cmd
-    …
-```
-
-If you copy **only** the `dist` folder somewhere else, either:
-
-- also copy `**Open-Editor.cmd`** to the **parent** of `dist` (same relative layout as above), **or**
-- open a terminal, `cd` into `dist`, run `python -m http.server 8765`, and visit `http://127.0.0.1:8765/` in the browser.
-
-### Why HTTP is required
-
-Under `file://`, each page is treated as an isolated origin; the app uses `fetch()` to read `font/`, `template/`, and related paths. Serving the built site over `http://127.0.0.1` keeps everything same-origin so the editor can load those assets.
-
----
-
-## Why double-clicking `index.html` is not enough
-
-In modern browsers (especially **Chrome** and **Edge**), a `file://` page is a separate origin and **cannot** use `fetch()` to read neighboring files such as `font/` and `template/`. Opening `**dist/index.html` directly** therefore breaks font and template loading.
-
-**Recommended:**
-
-- **Preferred:** double-click `**Open-Editor.cmd`** at the repo root (if `dist/` is missing and Node/npm are installed, it can run `npm run build` automatically).
-- **After build:** you can double-click `**dist/start-local-preview.cmd`** (it goes up one level and runs the root `**Open-Editor.cmd**`, so keep the **root + `dist/`** layout).
-- **Manual:** run `npm run preview` from the folder that contains `package.json`, or `cd` into `dist` and run `python -m http.server 8765`, then open `http://127.0.0.1:8765/` in the browser.
-
-If the page is opened as `file://` and `font_info.cfg` cannot be read, a dismissible banner appears at the top.
+For usage, protocol details, and the `Status` meanings, see [Watchface upload and review (English)](docs/WATCHFACE_SHARE.en.md) or [Watchface upload and review (Chinese)](docs/WATCHFACE_SHARE.md). The feature needs device firmware with `SupportsClockShare` and the proxy routes provided by the desktop app or the Vite development server.
 
 ## AI / LLM authoring
 
@@ -128,7 +54,6 @@ To generate watchface JSON with external AI tools using **this repo’s font IDs
 | `docs/AI_WATCHFACE_GUIDE.md`     | AI-friendly catalogs & schema pointers                                  |
 | `docs/generated/`                | Regenerated by `npm run gen:ai-docs` (font + disp JSON for LLMs)       |
 | `scripts/gen-ai-docs.mjs`        | Builds `docs/generated/*` from `font_info.cfg` + `app.js`             |
-| `public/start-local-preview.cmd` | Copied into `dist/`; invokes the root script when launched from `dist/` |
 
 
 ## Related repository
