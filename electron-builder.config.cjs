@@ -4,7 +4,7 @@ module.exports = {
   asar: true,
   electronDist: process.platform === "win32" ? "node_modules/electron/dist" : undefined,
   directories: { output: "out-desktop" },
-  files: ["package.json", "desktop/**/*", "dist/**/*", "!dist/start-local-preview.cmd"],
+  files: ["package.json", "desktop/**/*", "dist/**/*"],
   win: {
     target: "nsis",
     artifactName: "AstroToo-Watchface-Editor-${version}-win-${arch}-setup.${ext}"

@@ -19,7 +19,6 @@
     "dev": "vite",
     "prebuild": "npm run gen:ai-docs",
     "build": "vite build",
-    "preview": "vite preview",
     "desktop:start": "vite build && electron .",
     "desktop:make": "vite build && electron-builder --config electron-builder.config.cjs",
     "desktop:make:win": "vite build && electron-builder --config electron-builder.config.cjs --win nsis --x64",
