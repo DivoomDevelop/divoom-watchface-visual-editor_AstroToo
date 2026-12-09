@@ -6117,12 +6117,18 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       const storedAppUrl = String(row.config?.AppImageUrl || "").trim();
       const appImageUrl = templateAppImageUrl(packId) ||
         (isCloudImageAddress(storedAppUrl) ? storedAppUrl : "");
+      const bundled = bundledTemplateRow(packId);
       const appExt = extFromAssetPath(appImageUrl);
-      const appLocal = packId > 0 && appImageUrl && TEMPLATE_PREVIEW_EXT_CANDIDATES.includes(appExt)
-        ? `${TEMPLATE_PREVIEW_DIR_33}${packId + 1}.app${appExt}` : "";
-      const appRemote = isCloudImageAddress(appImageUrl)
+      const appLocal = bundled
+        ? bundledTemplateAssetPath(packId, appImageUrl)
+        : packId > 0 && appImageUrl && TEMPLATE_PREVIEW_EXT_CANDIDATES.includes(appExt)
+          ? `${TEMPLATE_PREVIEW_DIR_33}${packId + 1}.app${appExt}` : "";
+      const catalogChecked = templateState.source || templateState.error;
+      const appRemote = !bundled && catalogChecked && isCloudImageAddress(appImageUrl)
         ? resolveCdnFetchUrl(appImageUrl, { useProxy: true, origin: location.origin }) : "";
-      const thumbSources = [appLocal, appRemote, row.appPreviewDataUrl, row.backgroundDataUrl].filter(Boolean);
+      const thumbSources = (bundled
+        ? [row.appPreviewDataUrl, appLocal, row.backgroundDataUrl]
+        : [appLocal, appRemote, row.appPreviewDataUrl, row.backgroundDataUrl]).filter(Boolean);
       if (thumbSources.length) {
         const img = document.createElement("img");
         img.alt = "";
