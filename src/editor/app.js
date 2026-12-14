@@ -30,6 +30,7 @@ import { extFromAssetPath, resolveCdnFetchUrl } from "./cdnAssets.js";
 import { animationFrameDurations, animationFrameIndex } from "./backgroundAnimation.js";
 import { imageMimeFromBytes, imageMimeFromDataUrl } from "./imageFormat.js";
 import { packDivoomJpegGifFrames } from "./divoomJpegGif.js";
+import { largeAnimationType, encodeLanAnimation } from "./lanAnimation.js";
 import { setTemplateThumbnail, templateThumbnailSources } from "./templateThumbnail.js";
 import {
   DEVICE_JPEG_MAX_BYTES,
@@ -8148,9 +8149,19 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
   /**
    * 让 `clock_assets.tar` 内每张元素图都被设备接受。固件 `wf_validate_bundle_slot_image_file`
    * 元素槽位允许 JPEG/WEBP/PNG（背景图另有 dial-bg 校验函数限定为 JPEG/WEBP）。
-   * JPEG 一律重编码，避免 progressive/4:4:4 等固件解码器不支持的编码；WEBP/PNG/DIVM 原字节直通。
+   * 大动画转 DIVM，小 WebP 原样上传。JPEG 重编码以避免 progressive/4:4:4。
    */
-  async function ensureBundleSlotBytesAreSupported(srcBytes, asset, leaf) {
+  async function ensureBundleSlotBytesAreSupported(srcBytes, asset, leaf, itemIndex) {
+    const type = largeAnimationType(srcBytes, EDITOR_CANVAS_WIDTH, EDITOR_CANVAS_HEIGHT);
+    if (type) {
+      try {
+        const packed = await encodeLanAnimation(srcBytes, type, state.backgroundFrames[0] || state.backgroundImage,
+          state.config.ItemList[itemIndex], EDITOR_CANVAS_WIDTH, EDITOR_CANVAS_HEIGHT);
+        if (packed) return packed;
+      } catch (error) {
+        throw new Error(`${leaf}: ${error.message}`);
+      }
+    }
     const isJpeg = srcBytes?.[0] === 0xff && srcBytes?.[1] === 0xd8;
     if (!isJpeg && isBundleSlotSupportedBytes(srcBytes)) return srcBytes;
     try {
@@ -8242,7 +8253,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       const res = await fetch(asset.objectUrl);
       if (!res.ok) throw new Error(t("lan.err.bundleAssetFetchFailed", { name: leaf }));
       const bytes = await ensureBundleSlotBytesAreSupported(
-        new Uint8Array(await res.arrayBuffer()), asset, leaf
+        new Uint8Array(await res.arrayBuffer()), asset, leaf, entry.itemIndex
       );
       files.push({ name: leaf, data: bytes });
     }
@@ -8271,7 +8282,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       }
       const res = await fetch(asset.objectUrl);
       if (!res.ok) throw new Error(t("lan.err.bundleAssetFetchFailed", { name: leaf }));
-      const bytes = await ensureBundleSlotBytesAreSupported(new Uint8Array(await res.arrayBuffer()), asset, leaf);
+      const bytes = await ensureBundleSlotBytesAreSupported(new Uint8Array(await res.arrayBuffer()), asset, leaf, index);
       // Each reference is consumed once by firmware; upload separately for each slot.
       const data = await postLanMultipartToDevice(LAN_MULTIPART_ENDPOINT.asset,
         { Command: "Device/UploadLocalAsset" }, new Blob([bytes]), "asset.bin");
