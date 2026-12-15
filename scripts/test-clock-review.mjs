@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
+import { getDeviceClockId } from "../src/editor/deviceClockBindings.js";
 import { createDivoomChinaStoreJson } from "../src/editor/divoomCloudApi.js";
 import { deviceUploadStateFromClock, getDeviceUploadState } from "../src/editor/watchfaceUpload.js";
 
@@ -70,7 +71,8 @@ const context = vm.createContext({
     statusPhase: "idle", statusCode: null, statusError: ""
   },
   resolveClockBindingDeviceId: () => 300426474,
-  state: { config: { ClockId: 60003 } },
+  activeLocalWatchfaceId: "linked", activeDeviceClockIds: { 300426474: 60003 }, getDeviceClockId,
+  state: { config: { ClockId: 60004 } },
   toNum: (value, fallback) => Number.isFinite(Number(value)) ? Number(value) : fallback,
   getLocaleCode: () => "zh-CN",
   setNodeText: (node, value) => { node.textContent = String(value); },
@@ -152,6 +154,8 @@ statusResponse = new Error("status offline");
 await context.refreshLocalWatchfaceStatusForDevice({ force: true });
 assert.equal(context.localWatchfaceStatus(300426474, 60003).key, "unknown");
 
+// Restore the matching workspace after checking that review lookups ignore an edited local ID.
+context.state.config.ClockId = 60003;
 const uploadStart = source.indexOf("  function activeOnlineUploadState()");
 vm.runInContext(source.slice(uploadStart, start), context);
 context.activeDeviceUploadStates = {};

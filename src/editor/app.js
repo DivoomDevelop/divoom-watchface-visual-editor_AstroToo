@@ -13,6 +13,7 @@ import { getRequestHelpCopy, renderRequestHelp } from "./request-help.js";
 import {
   initializeWatchfacesStore,
   listWatchfaces,
+  visibleOnDevice,
   upsert,
   removeWatchface,
   getWatchface,
@@ -43,7 +44,7 @@ import {
   normalizeDeviceClockBindings,
   withDeviceClockId
 } from "./deviceClockBindings.js";
-import { deleteWatchfaceRemoteBindings, watchfaceDeletionTargets } from "./watchfaceDeletion.js";
+import { watchfaceDeletionTarget } from "./watchfaceDeletion.js";
 import {
   USER_CREATIONS_CLASSIFY_ID,
   deviceUploadStateFromClock,
@@ -53,7 +54,11 @@ import {
   validateAppPreviewImage,
   withDeviceUploadState
 } from "./watchfaceUpload.js";
-import { remapUnavailableItemFonts } from "./deviceFonts.js";
+import * as tf from "./clockSettings.js";
+import {fitTextWidth,grips,hitGrip,transformBox} from "./canvasTransform.js";
+import { remapUnavailableItemFonts, fontCatalog, defaultTextFont, invalidFontLayer } from "./deviceFonts.js";
+import { mountSettings, preview as drawSettingPreview, showIssues } from "./clockSettingsUi.js";
+import { basicText, hasBasicText, widestBasicText } from "./basicText.js";
 import {
   buildFontLookup,
   resolveItemFontFields,
@@ -647,7 +652,8 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     540: "TOMMOROW_WEEK_GIF",
     541: "AFTER_TOM_WEEK_GIF",
     542: "THREE_DAY_WEEK_GIF",
-    543: "FOUR_DAY_WEEK_GIF"
+    543: "FOUR_DAY_WEEK_GIF",
+    556: "HOURLY_BACKGROUND_IMAGE"
   });
 
   const DISP_COMMENT_ZH_MAP = Object.freeze({
@@ -1156,7 +1162,8 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     540: "明天星期图像（7帧，周一到周日）",
     541: "后天星期图像（7帧，周一到周日）",
     542: "大后天星期图像（7帧，周一到周日）",
-    543: "后后天星期图像（7帧，周一到周日）"
+    543: "后后天星期图像（7帧，周一到周日）",
+    556: "24小时背景（24张图，00：00-23：00，每小时一张背景）"
   });
 
   const IMAGE_DISP_IDS = new Set([
@@ -1169,7 +1176,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     403, 421, 423, 429, 430, 431, 432, 433, 434, 435, 436, 437, 438, 439, 440, 441, 442, 443, 444, 445,
     446, 447, 454, 455, 456, 459, 461, 462, 463, 464, 465, 470, 471, 472, 473, 475, 480, 481, 482, 483,
     484, 492, 494, 495, 497, 504, 505, 506, 508, 510, 511, 513, 514, 515, 516, 523, 527, 528, 529, 536,
-    537, 540, 541, 542, 543
+    537, 540, 541, 542, 543, 556
   ]);
 
   /** DIVOOM_CLOCK_DISP_SUPPORT_ROTAETE_IMAGE1..4 —— divoom_disp_clock.c / dial_menu ROTATE_IMAGE（mul_flag=0） */
@@ -1645,7 +1652,8 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     [540, { mode: "multiple", value: 7 }],
     [541, { mode: "multiple", value: 7 }],
     [542, { mode: "multiple", value: 7 }],
-    [543, { mode: "multiple", value: 7 }]
+    [543, { mode: "multiple", value: 7 }],
+    [556, { mode: "exact", value: 24 }]
   ]);
 
   const DEFAULT_ITEM = Object.freeze({
@@ -1658,9 +1666,9 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     image_id: 0,
     image_addr: "",
     sep: 0,
-    x: 100,
-    y: 500,
-    w: 600,
+    x: 60,
+    y: 180,
+    w: 360,
     h: 120,
     alig: 3,
     angle: 0,
@@ -1753,10 +1761,6 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
 
   function pad2(n) {
     return String(n).padStart(2, "0");
-  }
-
-  function formatDate(now) {
-    return `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
   }
 
   function formatBytes(bytes) {
@@ -2393,6 +2397,8 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
         return Math.min(3, Math.floor((mon - 1) / 3));
       case 537:
         return (day - 1) % 30;
+      case 556:
+        return now.getHours();
       default:
         return -1;
     }
@@ -2779,6 +2785,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
   }
 
   function dispComment(disp) {
+    if (tf.definition(Number(disp))) return tf.displayLabel(disp);
     const id = toNum(disp, NaN);
     if (!Number.isFinite(id)) return "";
     const fromCatalog = dispCatalogStore.getDisplayName(id);
@@ -3098,6 +3105,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
           });
           URL.revokeObjectURL(url);
           this.imageGlyphCache.set(key, img);
+          scheduleGlyphWidthCheck();
           return img;
         } catch (e) {
           return null;
@@ -3109,23 +3117,18 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       return null;
     }
 
-    drawImageFontText(ctx, text, item, rect, fontIdOverride) {
-      const fontId = toNum(fontIdOverride != null ? fontIdOverride : item.font, 0);
+    imageTextLayout(text, item, height, fontId) {
       const meta = this.getMeta(fontId);
-      if (!meta || !this.isImageFont(fontId)) return false;
-      if (!meta.charset) return false;
+      if (!meta?.charset || !this.isImageFont(fontId)) return null;
       if (!this.imageBuffers.has(fontId)) {
         this.ensureOnDemandFetch(fontId);
-        return false;
+        return null;
       }
-
       const chars = [...String(text ?? "")];
-      if (!chars.length) return true;
-
       const spacingPx = normalizeCharSpacing(item.sep, 0);
       const glyphs = chars.map((ch) => {
         const g = this.imageGlyphCache.get(`${fontId}:${ch}`) || null;
-        if (!g) this.ensureGlyph(meta, ch);
+        if (!g && meta.charset.includes(ch) && !this.imageGlyphPending.has(`${fontId}:${ch}`)) this.ensureGlyph(meta, ch);
         return g;
       });
       let maxGlyphH = 0;
@@ -3141,7 +3144,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       }
       const fallbackH = maxGlyphH > 0
         ? maxGlyphH
-        : Math.max(10, Math.round(Math.max(12, rect.h * 0.8)));
+        : Math.max(10, Math.round(Math.max(12, height * 0.8)));
       const estimatedW = loadedGlyphCount > 0
         ? Math.max(8, Math.round(sumGlyphW / loadedGlyphCount))
         : Math.max(8, Math.round(fallbackH * 0.62));
@@ -3156,15 +3159,20 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
         if (i < glyphs.length - 1) totalW += spacingPx;
       }
 
+      return { glyphs, totalW, estimatedW, spacingPx, lineH: Math.max(maxGlyphH, fallbackH) };
+    }
+
+    drawImageFontText(ctx, text, item, rect, fontIdOverride) {
+      const layout = this.imageTextLayout(text, item, rect.h, toNum(fontIdOverride ?? item.font, 0));
+      if (!layout) return false;
+      const { glyphs, totalW, estimatedW, spacingPx, lineH } = layout;
       let x = rect.x + 2;
       const align = guessAlign(item.alig ?? item.align);
       if (align === "center") x = rect.x + Math.max(0, (rect.w - totalW) / 2);
       if (align === "right") x = rect.x + Math.max(0, rect.w - totalW - 2);
-      const lineH = Math.max(maxGlyphH, fallbackH);
       const lineTop = rect.y + (rect.h - lineH) / 2;
 
-      for (let i = 0; i < chars.length; i++) {
-        const ch = chars[i];
+      for (let i = 0; i < glyphs.length; i++) {
         const img = glyphs[i];
         if (img) {
           const glyphW = Math.max(1, img.width);
@@ -3176,7 +3184,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
           // Keep logical advance width while glyph is missing/not ready, no color fallback.
           x += estimatedW;
         }
-        if (i < chars.length - 1) x += spacingPx;
+        if (i < glyphs.length - 1) x += spacingPx;
       }
       return true;
     }
@@ -3208,6 +3216,8 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     fontPendingDialog: byId("font-pending-dialog"),
     fontPendingTitle: byId("font-pending-title"),
     fontPendingHint: byId("font-pending-hint"),
+    fontPendingToolbar: byId("font-pending-toolbar"),
+    fontPendingSelection: byId("font-pending-selection"),
     fontPendingList: byId("font-pending-list"),
     btnFontPendingSelectAll: byId("btn-font-pending-select-all"),
     btnFontPendingSelectNone: byId("btn-font-pending-select-none"),
@@ -3215,6 +3225,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     btnFontPendingDownload: byId("btn-font-pending-download"),
     fontDownloadProgress: byId("font-download-progress"),
     fontDownloadStatus: byId("font-download-status"),
+    fontDownloadCount: byId("font-download-count"),
     templateSyncStatus: byId("template-sync-status"),
     templateBrowseCard: byId("template-browse-card"),
     templatePendingCard: byId("template-pending-card"),
@@ -3409,6 +3420,205 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
   }
 
   const watchCtx = dom.canvas.getContext("2d");
+  const warnings = document.createElement("div");
+  warnings.className = "tf-errors";
+  warnings.setAttribute("aria-live","polite");
+  dom.itemEditor.before(warnings);
+
+  function redrawSettings(index=state.selectedIndex, edited=true) {
+    state.selectedIndex=index;
+    syncItemIdList();
+    refreshItemListUi();
+    rebuildItemEditor();
+    renderWatchface();
+    if(edited) onLocalConfigEdited();
+  }
+
+  const widthContext = document.createElement("canvas").getContext("2d");
+  const widthCache = new WeakMap();
+  let glyphWidthFrame;
+  function scheduleGlyphWidthCheck() {
+    if (glyphWidthFrame || sidebarBrowseMode !== "local") return;
+    glyphWidthFrame = requestAnimationFrame(() => {
+      glyphWidthFrame = null;
+      if (sidebarBrowseMode === "local") checkDisplay();
+    });
+  }
+
+  function textWidthHint(item, index) {
+    const disp = Number(item.disp);
+    if (!usesDisplayFont(item) || item.image_id > 0 || item.image_addr || !(item.w > 0) ||
+        MULTI_LINE_DISP_IDS.has(disp) || (disp >= 410 && disp <= 419)) return;
+    const setting = tf.lookup(state.config, item);
+    const content = setting?.ItemType === 0 ? String(setting.ItemValue ?? "") :
+      disp === 365 && setting?.ItemValue ? getPlaceholderText(disp, item) : null;
+    if (content === "" || (content == null && !hasBasicText(disp))) return;
+
+    const fontId = resolveItemFontId(item);
+    const imageFont = fontStore.isImageFont(fontId);
+    const font = imageFont ? fontStore.imageGlyphCache.size : canvasTextFont(item, fontId);
+    const spacing = normalizeCharSpacing(item.sep, 0);
+    const key = JSON.stringify([disp, fontId, font, item.h, spacing, content]);
+    let result = widthCache.get(item);
+    if (result?.key !== key) {
+      if (imageFont && !fontStore.imageBuffers.has(fontId)) return;
+      if (!imageFont) widthContext.font = font;
+      const measure = text => {
+        if (imageFont) return fontStore.imageTextLayout(text, item, Math.max(8, item.h), fontId)?.totalW ?? 0;
+        return spacing ? measureTextWithSpacing(widthContext, text, spacing) : widthContext.measureText(text).width;
+      };
+      const sample = content ?? widestBasicText(disp, measure);
+      result = { key, sample, width: measure(sample) };
+      widthCache.set(item, result);
+    }
+    const align = guessAlign(item.alig ?? item.align);
+    const need = Math.ceil(result.width + (align === "center" ? 0 : 2));
+    if (need <= item.w) return;
+    const sample = result.sample.length > 32 ? [...result.sample].slice(0, 30).join("") + "…" : result.sample;
+    const label = tf.layerLabel(index, dispComment(disp));
+    const fix = fitTextWidth(item, need, align, state.width, state.height);
+    const message = t(fix ? "tf.textWidth" : "tf.widthNoFit", { w: item.w, need, sample });
+    return { index, field: "w", message: label + " · " + message, fix, fixLabel: "tf.fitWidth" };
+  }
+
+  function checkDisplay(items = state.config.ItemList) {
+    const issues = tf.problems({ ...state.config, ItemList: items }, state.width, state.height, dispComment);
+    const hints = items.map(textWidthHint).filter(Boolean);
+    showIssues(warnings, items, [...issues, ...hints], (index, edited, field) => {
+      redrawSettings(state.config.ItemList.indexOf(items[index]), edited);
+      if (field === "w") {
+        const input = dom.itemEditor.querySelector('input[data-key="w"]');
+        input?.focus();
+        input?.select();
+      }
+    });
+    return issues[0];
+  }
+  let deviceFonts;
+  function editorFonts() {
+    if (deviceFonts && deviceFonts.id === resolveSelectedLanDeviceId()) return deviceFonts.fonts;
+    return fontCatalog(fontStore.getAllMetas());
+  }
+  function usesDisplayFont(item) {
+    const d = Number(item.disp);
+    return !tf.component(d) && !tf.album(d) && !IMAGE_DISP_IDS.has(d) &&
+      !POINTER_DISP_IDS.has(d) && !isLocalAssetDisp(d);
+  }
+  async function readDeviceFonts() {
+    const id = resolveSelectedLanDeviceId();
+    if (!id) throw Error(t("lan.err.noDeviceId"));
+    const data = await divoomJson("Device/GetLocalFontList", {}, AbortSignal.timeout(8000));
+    if (id !== resolveSelectedLanDeviceId()) throw Error("设备已切换，请重新提交。");
+    const fonts = fontCatalog(data.FontList);
+    if (!fonts.size) throw Error("设备字体列表为空，请刷新设备后重试。");
+    deviceFonts = {id, fonts};
+    return fonts;
+  }
+  function refreshFontChoices() {
+    // Update only the font menu, preserving unsaved text and active catalog downloads.
+    readDeviceFonts().then(() => {
+      const field = document.querySelector('select[data-key="font"]');
+      const item = state.config.ItemList[state.selectedIndex];
+      if (!field || !item) return;
+      const next = buildFontSelectForEditor(resolveItemFontId(item));
+      field.replaceChildren(...next.options);
+      field.disabled = next.disabled;
+      field.value = String(resolveItemFontId(item));
+    }).catch(e => fontStore.log(errorToText(e)));
+  }
+  async function checkBeforeSend(fonts) {
+    const items = state.config.ItemList;
+    const first = checkDisplay(items);
+    if (first) {
+      redrawSettings(state.config.ItemList.indexOf(items[first.index]), false);
+      warnings.scrollIntoView({block:"nearest"});
+      throw Error(first.message);
+    }
+    if (items.some(usesDisplayFont)) {
+      fonts ||= await readDeviceFonts();
+      if (!fonts.size) throw Error(t("font.select.noMetaCurrent",{id:"–"}));
+      const index = invalidFontLayer(items, fonts, usesDisplayFont);
+      if (index >= 0) {
+        redrawSettings(state.config.ItemList.indexOf(items[index]), false);
+        throw Error(`${tf.layerLabel(index, dispComment(items[index].disp))} 的字体 #${items[index].font} 不在设备字体列表中，请重新选择字体。建议使用 #${defaultTextFont(fonts)}。`);
+      }
+    }
+    if (!tf.settings(state.config).length) return;
+    const caps=await divoomJson("Device/GetLanCapabilities",{},AbortSignal.timeout(6000));
+    if(!Number(caps.SupportsClockAppConfig)) throw Error("当前设备不支持这些显示设置，请升级固件。");
+    if(state.config.ItemList.filter(i=>tf.component(i.disp)).length>Number(caps.MaxClockComponents || 20))
+      throw Error("组件数量超过设备容量。");
+  }
+  let drag;
+  dom.canvas.style.touchAction="none";
+  function canvasHit(e) {
+    if(sidebarBrowseMode!=="local") return null;
+    const canvas=dom.canvas,box=canvas.getBoundingClientRect();
+    const sx=state.width/canvas.clientWidth,sy=state.height/canvas.clientHeight;
+    const point={x:(e.clientX-box.left-canvas.clientLeft)*sx,y:(e.clientY-box.top-canvas.clientTop)*sy};
+    const list=state.config.ItemList;
+    const selected=list[state.selectedIndex];
+    if(selected && !tf.component(selected.disp)){
+      const edge=hitGrip(outlineBoxForCanvasItem(selected,selected.disp),point,sx);
+      if(edge) return {idx:state.selectedIndex,edge,sx,sy};
+    }
+    // 列表中手动选中的元素优先，否则优先选小元素，面积相同时选最后绘制的元素。
+    let hit = null;
+    let minArea = Infinity;
+    for (const { item, idx } of paintOrder(list)) {
+      const { x, y, w, h } = outlineBoxForCanvasItem(item, item.disp);
+      if (point.x < x || point.x > x + w || point.y < y || point.y > y + h) continue;
+      if (item === state.listSelectedItem) return { idx, edge: "", sx, sy };
+      if (w * h <= minArea) {
+        minArea = w * h;
+        hit = { idx, edge: "", sx, sy };
+      }
+    }
+    return hit;
+  }
+  dom.canvas.addEventListener("pointerdown",e=>{
+    if(drag || e.button!==0) return;
+    const hit=canvasHit(e);
+    if(!hit) return;
+    e.preventDefault();
+    const item=state.config.ItemList[hit.idx];
+    const original={x:item.x,y:item.y,w:item.w,h:item.h,angle:item.angle};
+    const minSize=outlineBoxForCanvasItem({...item,w:0},item.disp).w;
+    drag={...hit,item,original,minSize,id:e.pointerId,x:e.clientX,y:e.clientY};
+    dom.canvas.setPointerCapture(e.pointerId);
+    if(hit.idx!==state.selectedIndex) redrawSettings(hit.idx,false);
+  });
+  function updateDrag(e){
+    const d=drag;
+    if(!d || d.id!==e.pointerId || state.config.ItemList[d.idx]!==d.item) return;
+    const dx=e.clientX-d.x,dy=e.clientY-d.y;
+    if(!d.changed && Math.hypot(dx,dy)<2) return;
+    const next=transformBox(d.original,d.edge,dx*d.sx,dy*d.sy,state.width,state.height,d.minSize);
+    d.changed=true;
+    Object.assign(d.item,next);
+    for(const key of Object.keys(next)){
+      const input=dom.itemEditor.querySelector('input[data-key="'+key+'"]');
+      if(input) input.value=next[key];
+    }
+    renderWatchface();
+  }
+  dom.canvas.addEventListener("pointermove",e=>{
+    if(drag) return updateDrag(e);
+    const hit=canvasHit(e);
+    dom.canvas.style.cursor=hit ? (hit.edge ? hit.edge+"-resize" : "move") : "";
+  });
+  function finishDrag(e) {
+    const d=drag;
+    if(!d || d.id!==e.pointerId) return;
+    if(e.type==="pointerup") updateDrag(e);
+    drag=null;
+    dom.canvas.style.cursor="";
+    if(!d.changed || state.config.ItemList[d.idx]!==d.item) return;
+    const cancel=e.type==="pointercancel";
+    if(cancel) Object.assign(d.item,d.original);
+    redrawSettings(d.idx,!cancel);
+  }
+  for(const type of ["pointerup","pointercancel","lostpointercapture"]) dom.canvas.addEventListener(type,finishDrag);
   const fontPreviewCtx = dom.fontPreviewCanvas?.getContext("2d") || null;
   let currentLanguageEnum = DEFAULT_LANGUAGE_ENUM;
 
@@ -3423,6 +3633,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       ItemIdList: []
     },
     selectedIndex: -1,
+    listSelectedItem: null,
     previewTextOverrides: new Map(),
     backgroundImage: null,
     backgroundFrames: [],
@@ -3745,7 +3956,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
   const editorFields = [
     { key: "item_id", type: "text", labelKey: "editor.itemId", full: true },
     { key: "info", type: "text", labelKey: "editor.info", full: true },
-    { key: "disp", type: "disp-select", labelKey: "editor.disp" },
+    { key: "disp", type: "disp-select", labelKey: "editor.disp", full: true },
     { key: "font", type: "font-select", labelKey: "editor.font" },
     { key: "__preview_text__", type: "text", labelKey: "editor.previewText", full: true },
     { key: "size", type: "number", labelKey: "editor.size" },
@@ -4236,8 +4447,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
   }
 
   function createDefaultItem(index) {
-    const first = fontStore.getAllMetas()[0];
-    const fontId = first ? first.id : 0;
+    const fontId = defaultTextFont(editorFonts());
     return {
       ...DEFAULT_ITEM,
       font: fontId,
@@ -4353,6 +4563,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
   function syncUserRequestAppConfig() {
     const config = state.config;
     if (!config || typeof config !== "object") return;
+    if (tf.settings(config).length) return;
     const url = String(config.RequestUrlAddr || "").trim();
     const apps = Array.isArray(config.AppList) ? [...config.AppList] : [];
     const index = apps.findIndex((app) => Number(app?.DivoomAppType) === USER_CLOCK_NORMAL_APP_TYPE);
@@ -4738,6 +4949,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     return JSON.stringify({
       name: creating ? resolveLanDeviceCreateClockName() : "",
       request: getLanRequestFields(),
+      settings: state.config.AppList?.[0]?.ItemList ? state.config.AppList : undefined,
       items,
       background: lanAssetKey(state.backgroundImage),
       itemAssets: state.config.ItemList.map((item) => lanAssetKey(getLocalDispAsset(item)))
@@ -4888,23 +5100,19 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
   }
 
   function resolveClockBindingDeviceId() {
-    const selected = toNum(resolveSelectedLanDeviceId(), 0);
-    if (selected > 0) return selected;
-    try {
-      return toNum(localStorage.getItem("divoom_lan_selected_device_id"), 0);
-    } catch {
-      return 0;
-    }
+    return toNum(resolveSelectedLanDeviceId(), 0);
   }
 
   function applyCurrentDeviceClockBinding() {
-    if (!state.config || !activeLocalWatchfaceId) return 0;
+    if (!state.config || !activeLocalWatchfaceId || sidebarBrowseMode !== "local") return 0;
     const deviceId = resolveClockBindingDeviceId();
     let clockId = getDeviceClockId(activeDeviceClockIds, deviceId);
     if (clockId <= 0 && deviceId > 0 && activeUnboundLegacyClockId > 0) {
       clockId = activeUnboundLegacyClockId;
       activeDeviceClockIds = withDeviceClockId(activeDeviceClockIds, deviceId, clockId);
       activeUnboundLegacyClockId = 0;
+      const rec = getWatchface(activeLocalWatchfaceId);
+      if (rec) persistLegacyBinding(rec, clockId);
     }
     state.config.ClockId = clockId;
     rebaseCleanLanAssetSnapshots();
@@ -4991,6 +5199,13 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
           deviceId,
           storeJson: divoomStoreJson,
           list: listWatchfaces,
+          loadSettings: async (config) => {
+            if (resolveSelectedLanDeviceId() !== deviceId || !config.ItemList.some(i=>tf.definition(i.disp))) return;
+            const data = await divoomJson("Device/GetLocalClockInfo", {ClockId:config.ClockId}, AbortSignal.timeout(6000));
+            const local = data.ReturnData?.DeviceClock ?? data.ReturnData ?? data;
+            if (resolveSelectedLanDeviceId() !== deviceId || (local.ClockId && Number(local.ClockId) !== config.ClockId)) return;
+            if (tf.settings(local).length) return local.AppList;
+          },
           save: upsert,
           loadAsset: (path) => downloadWatchfaceAsset(path, location.origin)
         });
@@ -5076,8 +5291,9 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
 
   async function loadLanReviewHistory() {
     const deviceId = resolveClockBindingDeviceId();
-    const clockId = toNum(state.config?.ClockId, 0);
-    if (deviceId <= 0 || clockId <= 0) return;
+    const clockId = getDeviceClockId(activeDeviceClockIds, deviceId);
+    const localId = activeLocalWatchfaceId;
+    if (!localId || deviceId <= 0 || clockId <= 0) return;
     const token = ++lanReviewRequestToken;
     lanReviewView = {
       phase: "loading", deviceId, clockId, records: [], error: "",
@@ -5089,7 +5305,8 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       divoomStoreJson("Channel/GetDeviceClockInfo", { DeviceId: deviceId }),
       divoomStoreJson("Channel/GetUserClockReview", { DeviceId: deviceId, ClockId: clockId })
     ]);
-    if (token !== lanReviewRequestToken) return;
+    if (token !== lanReviewRequestToken || localId !== activeLocalWatchfaceId ||
+        deviceId !== resolveClockBindingDeviceId() || clockId !== getDeviceClockId(activeDeviceClockIds, deviceId)) return;
     const next = {
       phase: "ready", deviceId, clockId, records: [], error: "",
       statusPhase: "ready", statusCode: null, statusError: ""
@@ -5150,7 +5367,8 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       setNodeText(dom.btnLanShareWatchface, t(lanShareBusy ? "lan.share.busy" : lanUploadButtonTranslationKey()));
     }
     if (dom.btnLanReviewHistory) {
-      dom.btnLanReviewHistory.disabled = !hasClockId || !hasLanDevice || sidebarBrowseMode === "template";
+      dom.btnLanReviewHistory.disabled = !hasClockId || !hasLanDevice || sidebarBrowseMode === "template" ||
+        !getDeviceClockId(activeDeviceClockIds, resolveClockBindingDeviceId());
     }
     if (showClockBtn) {
       showClockBtn.hidden = !hasClockId || sidebarBrowseMode === "template";
@@ -5206,6 +5424,10 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
   }
 
   function onLocalConfigEdited() {
+    if (sidebarBrowseMode === "local") {
+      tf.syncSettings(state.config);
+      checkDisplay();
+    }
     noteLanContentEdited();
     refreshLanActionButtons();
     scheduleWorkspaceAutosave();
@@ -5510,11 +5732,8 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       getClockDisplayName(state.config) || existing?.name || t("ui.default.untitled")
     ).trim();
     syncItemIdList();
-    activeDeviceClockIds = withDeviceClockId(
-      activeDeviceClockIds,
-      resolveClockBindingDeviceId(),
-      state.config.ClockId
-    );
+    // A queued save may finish after a device switch. Only creation and
+    // legacy migration establish a device binding, never the current selector.
     const savedSig = getLanDirtySnapshot();
     const workspace = {
       config: JSON.parse(JSON.stringify(state.config)),
@@ -5612,7 +5831,8 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       }
       await upsert(rec);
       if (existing?.localDispAssetStorageKey
-        && existing.localDispAssetStorageKey !== localDispAssetStorageKey) {
+        && existing.localDispAssetStorageKey !== localDispAssetStorageKey
+        && !listWatchfaces().some(row => row.localDispAssetStorageKey === existing.localDispAssetStorageKey)) {
         void deleteLocalDispAssetRecords(existing.localDispAssetStorageKey).catch(() => {});
       }
       workspaceBaselineSig = savedSig;
@@ -5687,24 +5907,66 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     await previewTemplateWatchface(idToPreview);
   }
 
-  async function activateSidebarLocalEdit() {
-    if (sidebarBrowseMode === "local") return;
+  function visibleLocalRecord(id) {
+    const row = getWatchface(id);
+    return visibleOnDevice(row, resolveSelectedLanDeviceId()) ? row : null;
+  }
+
+  function preferredLocalRecord(id) {
+    return visibleLocalRecord(id) || listWatchfaces().find(row => visibleOnDevice(row, resolveSelectedLanDeviceId()));
+  }
+
+  async function reconcileLocalDevice() {
+    if (sidebarBrowseMode !== "local") return;
+    const device = resolveSelectedLanDeviceId();
+    if (dom.lanReviewDialog?.open && lanReviewView?.deviceId !== device) dom.lanReviewDialog.close();
+    if (activeLocalWatchfaceId && !visibleLocalRecord(activeLocalWatchfaceId)) {
+      window.clearTimeout(autosaveTimer);
+      const oldId = activeLocalWatchfaceId;
+      const previous = Object.keys(activeDeviceClockIds)[0];
+      if (isWorkspaceDirtyVsBaseline()) {
+        const controls = [dom.mainLayout, dom.selectLanDevice, dom.btnRefreshLanDevices].filter(Boolean);
+        const inert = controls.map(control => control.inert);
+        controls.forEach(control => { control.inert = true; });
+        try {
+          const saved = await flushPersistActiveWorkspace();
+          if (!saved && previous && lanDeviceRowsById.has(previous)) {
+            dom.selectLanDevice.value = previous;
+            persistLanDeviceRow(lanDeviceRowsById.get(previous));
+            return;
+          }
+        } finally {
+          controls.forEach((control, index) => { control.inert = inert[index]; });
+        }
+      }
+      if (device !== resolveSelectedLanDeviceId() || oldId !== activeLocalWatchfaceId) return;
+      await activateSidebarLocalEdit(true);
+    } else if (!activeLocalWatchfaceId && device && !isWorkspaceDirtyVsBaseline() && visibleLocalRecord(getLastActiveId())) {
+      await activateSidebarLocalEdit(true);
+    }
+    refreshLocalWatchfaceListUi();
+  }
+
+  async function activateSidebarLocalEdit(deviceSwitch = false) {
+    if (sidebarBrowseMode === "local" && deviceSwitch !== true) return;
 
     sidebarBrowseMode = "local";
     refreshSidebarBrowseChrome();
 
+    ++templateState.loadToken;
     templateState.activeClockId = null;
     refreshTemplateListUi();
 
-    const idRaw = activeLocalWatchfaceId || getLastActiveId();
-    const rec = idRaw ? getWatchface(idRaw) : null;
-
-    if (rec && idRaw) {
-      activeLocalWatchfaceId = String(idRaw);
+    const rec = preferredLocalRecord(activeLocalWatchfaceId || getLastActiveId());
+    if (rec) {
+      activeLocalWatchfaceId = rec.id;
       await restoreWorkspaceFromRecord(rec);
       namingPromptDismissed = true;
     } else {
       activeLocalWatchfaceId = "";
+      activeDeviceClockIds = {};
+      activeDeviceUploadStates = {};
+      activeUnboundLegacyClockId = 0;
       clearBackgroundObjectUrl();
       state.backgroundImage = null;
       state.backgroundName = "";
@@ -5882,7 +6144,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     if (id === activeLocalWatchfaceId) {
       await flushPersistActiveWorkspace();
     }
-    const rec = getWatchface(id);
+    const rec = visibleLocalRecord(id);
     if (!rec) {
       alert(t("localWatch.export.missing"));
       return;
@@ -6095,19 +6357,25 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     alert(t("localWatch.import.unsupported"));
   }
 
-  function refreshLocalWatchfaceListUi() {
+  function refreshLocalWatchfaceListUi({ selectionOnly = false } = {}) {
     const ul = dom.localWatchfaceList;
     if (!ul) return;
-    const rows = listWatchfaces();
+    const rows = listWatchfaces().filter(row => visibleOnDevice(row, resolveSelectedLanDeviceId()));
     if (dom.localWatchHint) {
       dom.localWatchHint.textContent =
         rows.length === 0 ? t("localWatch.listEmpty") : t("localWatch.listHint");
       dom.localWatchHint.title = dom.localWatchHint.textContent;
     }
+    if (selectionOnly && rows.length === ul.children.length &&
+        rows.every((row, i) => ul.children[i].dataset.watchfaceId === row.id)) {
+      rows.forEach((row, i) => ul.children[i].classList.toggle("active", row.id === activeLocalWatchfaceId));
+      return;
+    }
     ul.innerHTML = "";
     const deviceId = resolveClockBindingDeviceId();
     for (const row of rows) {
       const li = document.createElement("li");
+      li.dataset.watchfaceId = row.id;
       if (row.id === activeLocalWatchfaceId) li.classList.add("active");
       const main = document.createElement("button");
       main.type = "button";
@@ -6207,9 +6475,27 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
         void deleteLocalWatchface(row.id);
       });
       actions.appendChild(del);
-      li.append(main, actions);
+      li.appendChild(main);
+      if (clockIdOnRecord > 0) {
+        const review = document.createElement("button");
+        review.type = "button";
+        review.className = "btn-ghost btn-compact local-watch-review";
+        review.textContent = t("ui.btn.lanReviewHistory");
+        review.addEventListener("click", async () => {
+          if (activeLocalWatchfaceId !== row.id) await loadLocalWatchfaceById(row.id);
+          if (activeLocalWatchfaceId === row.id && visibleLocalRecord(row.id)) dom.btnLanReviewHistory?.click();
+        });
+        li.appendChild(review);
+      }
+      li.appendChild(actions);
       ul.appendChild(li);
     }
+  }
+
+  function persistLegacyBinding(rec, clockId) {
+    void upsert({ ...rec, deviceClockIds: { ...activeDeviceClockIds }, unboundLegacyClockId: 0,
+      config: { ...rec.config, ClockId: clockId } }).then(() => refreshLocalWatchfaceListUi(),
+      error => alert(t("localWatch.errQuota", { message: errorToText(error) })));
   }
 
   async function restoreWorkspaceFromRecord(rec) {
@@ -6219,7 +6505,9 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     activeUnboundLegacyClockId = getUnboundLegacyClockId(rec, activeDeviceClockIds);
     const restoredConfig = JSON.parse(JSON.stringify(rec.config || {}));
     restoredConfig.ClockId = getDeviceClockId(activeDeviceClockIds, deviceId);
+    if (restoredConfig.ClockId && !getDeviceClockId(rec.deviceClockIds, deviceId)) persistLegacyBinding(rec, restoredConfig.ClockId);
     applyConfig(restoredConfig, t("localWatch.loaded", { name: rec.name }));
+    const config = state.config;
     let packId = rec.source === "deviceCloud" ? 0 : resolveTemplate29PackClockId(state.config);
     if (packId <= 0 && rec.templateActiveClockId != null) {
       const fid = toNum(rec.templateActiveClockId, 0);
@@ -6240,6 +6528,10 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     let restoredBackground = false;
     if (imageMimeFromDataUrl(rec.backgroundDataUrl) === "image/jpeg") {
       const recovered = await loadAnimatedTemplateBackgroundForLegacyRecord(rec, packId);
+      if (state.config !== config) {
+        if (recovered?.asset) releaseStandaloneAsset(recovered.asset);
+        return;
+      }
       if (recovered?.asset) {
         setBackgroundFromAsset(recovered.asset);
         restoreLanAssetKey(state.backgroundImage, rec.backgroundAssetKey);
@@ -6251,10 +6543,12 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     if (!restoredBackground && rec.backgroundDataUrl) {
       try {
         const asset = await loadLocalAssetFromUrl(rec.backgroundDataUrl, rec.backgroundName || "background");
+        if (state.config !== config) { releaseStandaloneAsset(asset); return; }
         setBackgroundFromAsset(asset);
         restoreLanAssetKey(state.backgroundImage, rec.backgroundAssetKey);
         state.backgroundSourceLabel = rec.backgroundSourceLabel || "";
       } catch {
+        if (state.config !== config) return;
         clearBackgroundObjectUrl();
         state.backgroundImage = null;
         state.backgroundName = "";
@@ -6273,6 +6567,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
         await new Promise((resolve, reject) => {
           const img = new Image();
           img.onload = () => {
+            if (state.config !== config) return resolve();
             const dimensions = validateAppPreviewImage(img);
             if (!dimensions.ok) {
               dom.inputAppPreviewFile.value = "";
@@ -6290,7 +6585,9 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
           img.onerror = () => reject(new Error("appPreview"));
           img.src = rec.appPreviewDataUrl;
         });
+        if (state.config !== config) return;
       } catch {
+        if (state.config !== config) return;
         clearAppPreviewState();
       }
     } else {
@@ -6309,6 +6606,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     if (packId > 0) {
       const token = ++templateState.loadToken;
       await applyTemplateImageAssetsByClockId(packId, token);
+      if (state.config !== config) return;
       if (!rec.backgroundDataUrl && !state.backgroundImage) {
         const bgResult = await loadTemplateBackgroundByClockId(packId);
         if (token === templateState.loadToken && bgResult?.asset) {
@@ -6321,6 +6619,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
           releaseStandaloneAsset(bgResult.asset);
         }
       }
+      if (state.config !== config) return;
       if (!rec.appPreviewDataUrl && !state.appPreviewImage) {
         const previewResult = await loadTemplateAppPreviewByClockId(
           packId, templateAppImageUrl(packId) || state.config?.AppImageUrl
@@ -6340,6 +6639,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       }
     }
 
+    if (state.config !== config) return;
     let savedLocalDispAssets = Array.isArray(rec.localDispAssets) ? rec.localDispAssets : [];
     if (rec.localDispAssetStorageKey) {
       try {
@@ -6349,6 +6649,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
         savedLocalDispAssets = [];
       }
     }
+    if (state.config !== config) return;
     for (const saved of savedLocalDispAssets) {
       if (typeof saved?.dataUrl !== "string" || !saved.dataUrl.startsWith("data:")) continue;
       const byId = saved.itemId
@@ -6361,6 +6662,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
         const file = new File([blob], String(saved.name || item.image_addr || "item.bin"),
           { type: String(saved.mimeType || blob.type || "application/octet-stream") });
         const asset = await loadLocalAssetFromFile(file);
+        if (state.config !== config) { releaseStandaloneAsset(asset); return; }
         restoreLanAssetKey(asset, saved.assetKey);
         localDispPersistDataUrls.set(asset, saved.dataUrl);
         setLocalDispAsset(item, asset);
@@ -6369,6 +6671,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       }
     }
 
+    if (state.config !== config) return;
     rebuildItemEditor();
     renderWatchface();
     applyCanvasZoom();
@@ -6393,92 +6696,61 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     if (!id || lanSyncBusy || lanShareBusy) return;
     const ok = await ensureWorkspaceHandledBeforeSwitch("pick_other");
     if (!ok) return;
-    const rec = getWatchface(id);
+    const rec = visibleLocalRecord(id);
     if (!rec) return;
     activeLocalWatchfaceId = id;
     setLastActiveId(id);
     await restoreWorkspaceFromRecord(rec);
     namingPromptDismissed = true;
-    refreshLocalWatchfaceListUi();
+    refreshLocalWatchfaceListUi({ selectionOnly: true });
   }
 
   let localWatchDeleteBusy = false;
 
-  function watchfaceDeleteTargetBase(deviceId) {
-    const row = lanDeviceRowsById.get(String(deviceId));
-    const ip = String(row?.DevicePrivateIP || "").trim();
-    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(ip)) return `http://${ip}:${LAN_DEVICE_HTTP_PORT}`;
-    if (resolveSelectedLanDeviceId() === deviceId && hasLanDeviceHttpTarget()) {
-      return getLanTargetBase().replace(/\/$/, "");
-    }
-    throw new Error(t("localWatch.deleteDeviceUnavailable", { deviceId }));
-  }
-
-  async function deleteWatchfaceOnDevice(deviceId, clockId, base) {
-    const useProxy = shouldUseLanProxyTunnel();
-    const url = useProxy ? "/divoom-proxy/divoom_api" : `${base}/divoom_api`;
-    const headers = new Headers({ "Content-Type": "application/json;charset=UTF-8" });
-    if (useProxy) headers.set("X-Divoom-Lan-Target", base);
-    const envelope = buildDivoomLanEnvelope("Device/DeleteLocalClock", { ClockId: clockId }, () => deviceId);
-    const response = await fetch(url, { method: "POST", headers, body: JSON.stringify(envelope) });
-    const body = await response.text();
-    let data;
-    try { data = JSON.parse(body); } catch { /* reported below */ }
-    if (!response.ok || !data || Number(data.ReturnCode) !== 0 || Number(data.ClockId) !== clockId) {
-      throw new Error(String(data?.ReturnMessage || body.slice(0, 240) || `HTTP ${response.status}`));
-    }
-    return data;
-  }
-
   async function deleteLocalWatchface(id) {
     if (!id || localWatchDeleteBusy || lanSyncBusy || lanShareBusy) return;
     await persistQueue;
-    const rec = getWatchface(id);
+    if (localWatchDeleteBusy || lanSyncBusy || lanShareBusy) return;
+    const rec = visibleLocalRecord(id);
     if (!rec) return;
-    const selectedDeviceId = resolveClockBindingDeviceId();
-    let targets;
+    let target;
     try {
-      targets = watchfaceDeletionTargets(rec, selectedDeviceId);
+      target = watchfaceDeletionTarget(rec, resolveSelectedLanDeviceId());
     } catch {
       alert(t("localWatch.deleteSelectDevice"));
       return;
     }
-    const confirmed = confirm(t(targets.length
-      ? "localWatch.confirmDeleteRemote" : "localWatch.confirmDelete", { name: rec.name || id, count: targets.length }));
-    if (!confirmed) return;
-    const targetBases = new Map();
+    if (!confirm(t(target ? "localWatch.confirmDeleteRemote" : "localWatch.confirmDelete",
+      { name: rec.name || id, ...target }))) return;
+    localWatchDeleteBusy = true;
+    const controls = [dom.mainLayout, document.querySelector(".topbar")].filter(Boolean);
+    const previous = controls.map(control => control.inert);
+    controls.forEach(control => { control.inert = true; });
     try {
-      for (const target of targets) {
-        targetBases.set(target.deviceId, watchfaceDeleteTargetBase(target.deviceId));
+      if (target) {
+        const { deviceId, clockId } = target;
+        const result = await divoomStoreJson("Channel/DelDeviceClockInfo", { DeviceId: deviceId, ClockId: clockId });
+        if (result.ReturnCode !== 0 && result.ReturnCode !== "0") throw new Error(t("localWatch.deleteInvalidResponse"));
+        const cached = localWatchClockStatusByDevice.get(deviceId);
+        cached?.statuses?.delete(clockId);
+        cached?.uploadStates?.delete(clockId);
+      }
+      if (activeLocalWatchfaceId === id) window.clearTimeout(autosaveTimer);
+      await persistQueue;
+      try {
+        await removeWatchface(id);
+      } catch (error) {
+        alert(t("localWatch.errQuota", { message: errorToText(error) }));
+        return;
       }
     } catch (error) {
-      alert(errorToText(error));
-      return;
-    }
-    localWatchDeleteBusy = true;
-    if (activeLocalWatchfaceId === id) window.clearTimeout(autosaveTimer);
-    try {
-      await deleteWatchfaceRemoteBindings(rec, targets, {
-        deleteServer: (deviceId, clockId) =>
-          createDivoomChinaStoreJson(() => deviceId)("Channel/DelDeviceClockInfo", { ClockId: clockId }),
-        deleteDevice: (deviceId, clockId) =>
-          deleteWatchfaceOnDevice(deviceId, clockId, targetBases.get(deviceId)),
-        saveProgress: upsert
-      });
-    } catch (error) {
       alert(t("localWatch.deleteRemoteFailed", { message: errorToText(error) }));
-      refreshLocalWatchfaceListUi();
-      localWatchDeleteBusy = false;
       return;
-    }
-    try {
-      await removeWatchface(id);
-    } catch (e) {
-      alert(t("localWatch.errQuota", { message: errorToText(e) }));
+    } finally {
+      controls.forEach((control, index) => { control.inert = previous[index]; });
       localWatchDeleteBusy = false;
-      return;
     }
-    if (rec?.localDispAssetStorageKey) {
+    if (rec?.localDispAssetStorageKey && !listWatchfaces().some(row => row.localDispAssetStorageKey === rec.localDispAssetStorageKey)) {
       void deleteLocalDispAssetRecords(rec.localDispAssetStorageKey).catch(() => {});
     }
     if (getLastActiveId() === id) setLastActiveId("");
@@ -6509,12 +6781,11 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       syncWorkspaceBaseline();
     }
     refreshLocalWatchfaceListUi();
-    localWatchDeleteBusy = false;
   }
 
   async function duplicateLocalWatchfaceFromRow(sourceId) {
     if (!sourceId) return;
-    const src = getWatchface(sourceId);
+    const src = visibleLocalRecord(sourceId);
     if (!src) return;
     if (toNum(src.config?.ClockId, 0) <= 0) return;
 
@@ -6741,7 +7012,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
 
   const divoomStoreJson = createDivoomChinaStoreJson(resolveStoreApiDeviceId);
 
-  async function divoomJson(command, payload = {}) {
+  async function divoomJson(command, payload = {}, signal) {
     const envelope = buildDivoomLanEnvelope(command, payload, resolveSelectedLanDeviceId);
     if (!envelope.DeviceId) {
       throw new Error(t("lan.err.noDeviceId"));
@@ -6751,6 +7022,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     let res;
     try {
       res = await fetch(url, buildLanFetchOptions({
+        signal,
         method: "POST",
         headers: { "Content-Type": "application/json;charset=UTF-8" },
         body
@@ -7464,10 +7736,27 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     );
   }
 
+  function refreshPendingFontActions(total) {
+    const count = total ? getSelectedPendingFontItems().length : 0;
+    const busy = pendingFontState.downloading;
+    dom.fontPendingToolbar.hidden = !total;
+    dom.fontPendingSelection.textContent = t("font.pending.selection", { count, total });
+    dom.btnFontPendingSelectAll.disabled = busy || count === total;
+    dom.btnFontPendingSelectNone.disabled = busy || !count;
+    dom.btnFontPendingCancel.disabled = busy;
+    dom.btnFontPendingDownload.disabled = busy || !count;
+    dom.btnFontPendingDownload.setAttribute("aria-busy", String(busy));
+    dom.btnFontPendingDownload.textContent = t(busy ? "font.pending.downloading" : "font.pending.downloadSelected");
+  }
+
   function refreshPendingFontDialogUi() {
     if (!dom.fontPendingList || !dom.fontPendingHint) return;
     const list = dom.fontPendingList;
     list.innerHTML = "";
+    const visible = pendingFontState.scanning || pendingFontState.error
+      ? []
+      : pendingFontState.items.filter((it) => it.status !== "installed");
+    refreshPendingFontActions(visible.length);
 
     if (pendingFontState.scanning) {
       dom.fontPendingHint.textContent = t("font.pending.scanning", {
@@ -7482,7 +7771,6 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       return;
     }
 
-    const visible = (pendingFontState.items || []).filter((it) => it.status !== "installed");
     if (!visible.length) {
       dom.fontPendingHint.textContent = t("font.pending.empty");
       return;
@@ -7503,32 +7791,29 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       cb.addEventListener("change", () => {
         item.selected = cb.checked;
         savePendingFontCacheNow();
+        refreshPendingFontActions(visible.length);
       });
 
-      const idEl = document.createElement("span");
-      idEl.className = "font-pending-id";
-      idEl.textContent = `#${item.id}`;
+      const details = document.createElement("span");
+      const nameEl = document.createElement("span");
+      nameEl.className = "font-pending-name";
+      nameEl.textContent = item.name || `Font ${item.id}`;
+      nameEl.title = nameEl.textContent;
 
       const metaEl = document.createElement("span");
       metaEl.className = "font-pending-meta";
       const typeTag = toNum(item.type, 1) === 0 ? "[IMG]" : "[TTF]";
-      metaEl.textContent = `${typeTag} ${item.name || `Font ${item.id}`}`;
+      metaEl.textContent = `${typeTag} #${item.id}`;
+      details.append(nameEl, metaEl);
 
       const badge = document.createElement("span");
       badge.className = `font-pending-badge is-${item.reason || "missing"}`;
       badge.textContent = pendingFontReasonLabel(item.reason);
 
-      label.append(cb, idEl, metaEl, badge);
+      label.append(cb, details, badge);
       li.append(label);
       list.appendChild(li);
     }
-
-    if (dom.btnFontPendingDownload) {
-      dom.btnFontPendingDownload.disabled =
-        pendingFontState.downloading || getSelectedPendingFontItems().length === 0;
-    }
-    if (dom.btnFontPendingSelectAll) dom.btnFontPendingSelectAll.disabled = pendingFontState.downloading;
-    if (dom.btnFontPendingSelectNone) dom.btnFontPendingSelectNone.disabled = pendingFontState.downloading;
   }
 
   function openFontPendingDialog() {
@@ -7536,6 +7821,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     if (!dlg) return;
     refreshPendingFontDialogUi();
     if (dlg.open) return;
+    dom.fontDownloadStatus.textContent = "";
     if (typeof dlg.showModal === "function") {
       try {
         dlg.showModal();
@@ -7656,6 +7942,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       dom.fontDownloadProgress.value = 0;
     }
     if (dom.fontDownloadStatus) dom.fontDownloadStatus.textContent = t("font.pending.downloading");
+    dom.fontDownloadCount.textContent = `0 / ${selected.length}`;
 
     try {
       const result = await downloadSelectedFontsToLocal({
@@ -7667,9 +7954,8 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
           const index = Number(patch?.index) || 0;
           const pct = total > 0 ? Math.floor((100 * index) / total) : 0;
           if (dom.fontDownloadProgress) dom.fontDownloadProgress.value = pct;
-          if (dom.fontDownloadStatus) {
-            dom.fontDownloadStatus.textContent = String(patch?.message || t("font.pending.downloading"));
-          }
+          dom.fontDownloadCount.textContent = `${index} / ${total}`;
+          dom.fontDownloadStatus.textContent = t("font.pending.current", { name: patch.name });
         }
       });
 
@@ -7696,10 +7982,12 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       }
     } catch (e) {
       const msg = t("font.pending.downloadFailed", { message: errorToText(e) });
+      dom.fontDownloadStatus.textContent = msg;
       alert(msg);
       fontStore.log(msg);
     } finally {
       pendingFontState.downloading = false;
+      dom.fontDownloadCount.textContent = "";
       if (dom.fontDownloadProgress) dom.fontDownloadProgress.hidden = true;
       refreshFontSyncButtonUi();
       refreshPendingFontDialogUi();
@@ -7828,11 +8116,14 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     if (!items.length) {
       throw new Error(t("lan.err.precheckEmptyItemList"));
     }
-    return items;
+    return { data: data.ReturnData?.DeviceClock ?? data.ReturnData ?? data, items };
   }
 
   async function remapUnavailableStateFontsForLan() {
-    const data = await divoomJson("Device/GetLocalFontList");
+    const id = resolveSelectedLanDeviceId();
+    const data = await divoomJson("Device/GetLocalFontList", {}, AbortSignal.timeout(8000));
+    if (id !== resolveSelectedLanDeviceId()) throw Error("设备已切换，请重新提交。");
+    deviceFonts = {id, fonts:fontCatalog(data.FontList)};
     const result = remapUnavailableItemFonts(
       state.config.ItemList,
       Array.isArray(data?.FontList) ? data.FontList : [],
@@ -7854,11 +8145,12 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     syncItemIdList();
     const clockId = toNum(state.config.ClockId, 0);
     const clockSel = clockId > 0 ? { ClockId: clockId } : { UseCurrentDisplayClock: true };
-    const deviceItems = await fetchLanEditableClockItemsOrThrow(clockSel);
+    const {data, items:deviceItems} = await fetchLanEditableClockItemsOrThrow(clockSel);
     const mergedItemList = mergeItemListImageAddrForLanPatch(state.config.ItemList, deviceItems);
     return {
       ...clockSel,
       ItemList: itemListWithLanItemIds(mergedItemList),
+      ...tf.appFields(state.config, data),
       ItemIdList: [...state.config.ItemIdList]
     };
   }
@@ -7959,6 +8251,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       NameEn: name,
       ClockId: 0,
       ...getLanRequestFields(),
+      ...tf.appFields(state.config),
       ItemList: itemListWithLanItemIds(state.config.ItemList),
       ItemIdList: [...state.config.ItemIdList]
     };
@@ -8805,11 +9098,12 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       fontStore.log(t("lan.busy"));
 
       await remapUnavailableStateFontsForLan();
+      await checkBeforeSend(deviceFonts.fonts);
       syncItemIdList();
       const clockId = toNum(state.config.ClockId, 0);
       const clockSel = clockId > 0 ? { ClockId: clockId } : { UseCurrentDisplayClock: true };
-      const requestFields = getLanRequestFields();
-      const deviceItems = await fetchLanEditableClockItemsOrThrow(clockSel);
+      const {data, items:deviceItems} = await fetchLanEditableClockItemsOrThrow(clockSel);
+      const requestFields = {...getLanRequestFields(), ...tf.appFields(state.config, data)};
       const userPickedLeafMap = collectLanUserPickedDispAssetLeaves();
       const cmp = computeLanItemPatchList(state.config.ItemList, deviceItems, userPickedLeafMap);
       // A device does not expose a background content hash.  Always upload
@@ -8818,7 +9112,11 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       const bgDirty = true;
       const hasBundleLeaf = cmp.patches.some((entry) => !!entry.patch?.bundle_image);
 
-      if (cmp.lengthMismatch) {
+      const slotChanged = state.config.ItemList.some((item, index) =>
+        (tf.component(item.disp) || tf.component(deviceItems[index]?.disp) ||
+         tf.definition(item.disp)?.kind === "style" || tf.definition(deviceItems[index]?.disp)?.kind === "style") &&
+        item.item_id !== deviceItems[index]?.item_id);
+      if (cmp.lengthMismatch || slotChanged) {
         const merged = mergeItemListImageAddrForLanPatch(state.config.ItemList, deviceItems);
         const dialPack = await resolveLanMultipartDialSecondPart();
         assertNonEmptyDialImageBlob(dialPack.blob);
@@ -9101,6 +9399,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     try {
       fontStore.log(t("lan.busy"));
       await remapUnavailableStateFontsForLan();
+      await checkBeforeSend(deviceFonts.fonts);
       const dialPack = await resolveLanMultipartDialSecondPart();
       assertNonEmptyDialImageBlob(dialPack.blob);
       const baseMeta = buildCreateClockMetadata(name);
@@ -9255,8 +9554,10 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       if (!silent) fontStore.log(t("lan.device.listFailed", { message: msg }));
     } finally {
       if (btn) btn.disabled = false;
-      if (activeLocalWatchfaceId) applyCurrentDeviceClockBinding();
+      await reconcileLocalDevice();
+      if (activeLocalWatchfaceId && sidebarBrowseMode === "local") applyCurrentDeviceClockBinding();
       else refreshLanActionButtons();
+      if (resolveSelectedLanDeviceId()) refreshFontChoices();
       void syncSelectedDeviceWatchfaces();
       refreshTemplateSyncUi();
     }
@@ -9280,10 +9581,13 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       });
     }
     if (dom.selectLanDevice) {
-      dom.selectLanDevice.addEventListener("change", () => {
+      dom.selectLanDevice.addEventListener("change", async () => {
+        await reconcileLocalDevice();
         const id = dom.selectLanDevice.value;
         if (!id) {
           clearPersistedLanDeviceSelection();
+          deviceFonts = undefined;
+          rebuildItemEditor();
           applyCurrentDeviceClockBinding();
           refreshLocalWatchfaceListUi();
           return;
@@ -9291,6 +9595,8 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
         const row = lanDeviceRowsById.get(id);
         if (row) persistLanDeviceRow(row);
         const clockId = applyCurrentDeviceClockBinding();
+        rebuildItemEditor();
+        refreshFontChoices();
         void syncSelectedDeviceWatchfaces();
         void selectLocalWatchfaceOnDevice(clockId);
         refreshTemplateSyncUi();
@@ -9757,6 +10063,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
   function refreshItemListUi() {
     dom.itemList.innerHTML = "";
     const list = state.config.ItemList || [];
+    if (list[state.selectedIndex] !== state.listSelectedItem) state.listSelectedItem = null;
     dom.txtItemCount.textContent = String(list.length);
     list.forEach((item, idx) => {
       const li = document.createElement("li");
@@ -9770,13 +10077,14 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       li.append(i, label);
       li.addEventListener("click", () => {
         state.selectedIndex = idx;
+        state.listSelectedItem = item;
         refreshItemListUi();
         rebuildItemEditor();
         renderWatchface();
       });
       dom.itemList.appendChild(li);
     });
-    dom.btnDupItem.disabled = state.selectedIndex < 0;
+    dom.btnDupItem.disabled = state.selectedIndex < 0 || tf.component(list[state.selectedIndex]?.disp);
     dom.btnDelItem.disabled = state.selectedIndex < 0;
     dom.btnItemUp.disabled = state.selectedIndex <= 0;
     dom.btnItemDown.disabled = state.selectedIndex < 0 || state.selectedIndex >= list.length - 1;
@@ -9786,7 +10094,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     const select = document.createElement("select");
     select.dataset.key = "font";
     const currentId = toNum(currentFontId, 0);
-    const metas = fontStore.getAllMetas();
+    const metas = [...editorFonts().values()];
     if (!metas.length) {
       const opt = document.createElement("option");
       opt.value = String(currentId);
@@ -9808,6 +10116,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     if (!hasCurrent) {
       const opt = document.createElement("option");
       opt.value = String(currentId);
+      opt.disabled = true;
       const meta = fontStore.getMeta(currentId);
       const label = meta?.name || t("font.select.unknownCurrent", { id: currentId });
       opt.textContent = meta?.name ? `${meta.name} (#${currentId})` : label;
@@ -9827,14 +10136,19 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     return [...ids].sort((a, b) => a - b);
   }
 
-  function collectDispPickerGroups() {
+  function collectDispPickerGroups(currentId) {
     /** @type {{ groupKey: string, label: string, dispIds: number[] }[]} */
     const groups = [];
-    const catalogIds = new Set();
+    const ids = getAllDispIds();
+    const text = ids.filter(id => tf.definition(id)?.type === 0);
+    const albums = ids.filter(tf.album);
+    const dedicated = new Set([...text, ...albums, ...ids.filter(tf.component)]);
+    const catalogIds = new Set(dedicated);
 
     if (dispCatalogStore.hasCatalog() && dispCatalogStore.classifyList.length) {
       for (const cls of dispCatalogStore.classifyList) {
-        const rows = (cls.dispItemList || []).slice().sort((a, b) => a.id - b.id);
+        const rows = (cls.dispItemList || []).filter(row => !dedicated.has(row.id)).sort((a, b) => a.id - b.id);
+        if (!rows.length) continue;
         const classifyLabel = dispCatalogStore.getClassifyLabel(cls);
         groups.push({
           groupKey: `cat-${cls.id}`,
@@ -9845,7 +10159,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       }
     }
 
-    const extras = getAllDispIds()
+    const extras = ids
       .filter((id) => !catalogIds.has(id))
       .sort((a, b) => a - b);
     if (extras.length) {
@@ -9856,6 +10170,9 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       });
     }
 
+    if (text.length) groups.push({groupKey:"disp.cat.text", label:t("tf.text"), dispIds:text});
+    if (albums.length) groups.push({groupKey:"disp.cat.album", label:t("disp.cat.album"), dispIds:albums});
+    groups.push({groupKey:"tf.components", label:t("tf.components"), dispIds:[tf.component(currentId) ? currentId : 261]});
     return groups;
   }
 
@@ -9863,7 +10180,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     const meta = dispCatalogStore.getMeta(dispId);
     if (meta?.classifyId) {
       const fromClassify = groups.find((group) => group.groupKey === `cat-${meta.classifyId}`);
-      if (fromClassify) return fromClassify;
+      if (fromClassify?.dispIds.includes(dispId)) return fromClassify;
     }
     return groups.find((group) => group.dispIds.includes(dispId)) || null;
   }
@@ -9882,7 +10199,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     for (const dispId of dispIds) {
       const opt = document.createElement("option");
       opt.value = String(dispId);
-      opt.textContent = formatDispOptionText(dispId);
+      opt.textContent = tf.displayLabel(dispId) || formatDispOptionText(dispId);
       const meta = dispCatalogStore.getMeta(dispId);
       if (meta?.desc) opt.title = meta.desc;
       if (dispId === selectedId) opt.selected = true;
@@ -9893,7 +10210,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
 
   function buildDispSelectForEditor(currentDisp) {
     const currentId = toNum(currentDisp, 0);
-    const groups = collectDispPickerGroups();
+    const groups = collectDispPickerGroups(currentId);
     let activeGroup = findDispPickerGroup(groups, currentId);
     if (!activeGroup && Number.isFinite(currentId)) {
       const orphanGroup = {
@@ -9901,7 +10218,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
         label: t("disp.cat.currentValue"),
         dispIds: [currentId]
       };
-      groups.push(orphanGroup);
+      groups.unshift(orphanGroup);
       activeGroup = orphanGroup;
     }
     if (!activeGroup && groups.length) activeGroup = groups[0];
@@ -9916,6 +10233,11 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       const opt = document.createElement("option");
       opt.value = group.groupKey;
       opt.textContent = group.label;
+      if (group.groupKey === "tf.components" && !tf.component(currentId) &&
+          state.config.ItemList.filter(i => tf.component(i.disp)).length >= tf.MAX_COMPONENTS) {
+        opt.disabled = true;
+        opt.textContent += " · " + t("tf.limit");
+      }
       if (activeGroup && group.groupKey === activeGroup.groupKey) opt.selected = true;
       categorySelect.appendChild(opt);
     }
@@ -9928,9 +10250,16 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
 
     categorySelect.addEventListener("change", () => {
       const group = groups.find((entry) => entry.groupKey === categorySelect.value);
+      const components = categorySelect.value === "tf.components";
+      const classes = row.querySelector(".tf-component-category");
+      if (classes) classes.hidden = !components;
+      itemSelect.hidden = components;
       fillDispItemSelect(itemSelect, group?.dispIds || [], currentId);
+      if (components && !tf.component(currentId)) {
+        itemSelect.value = "261";
+        itemSelect.dispatchEvent(new Event("change"));
+      }
     });
-
     row.append(categorySelect, itemSelect);
     return { node: row, input: itemSelect };
   }
@@ -10079,12 +10408,16 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
 
     const pickHint = document.createElement("div");
     pickHint.className = "asset-pick-hint";
-    pickHint.textContent = t("editor.asset.pickHint");
+    const hourly = disp === 556;
+    pickHint.textContent = t(hourly ? "editor.asset.hourlyHint" : "editor.asset.pickHint");
 
     const fileInput = document.createElement("input");
     fileInput.type = "file";
     fileInput.multiple = rule.mode !== "pointer";
     fileInput.accept = "image/jpeg,image/jpg,image/gif,image/webp,.jpg,.jpeg,.jfif,.webp,.gif,.bin,.divm";
+
+    const thumbnails = hourly ? document.createElement("div") : null;
+    if (thumbnails) thumbnails.className = "asset-hourly-grid";
 
     const infoGrid = document.createElement("div");
     infoGrid.className = "asset-info-grid";
@@ -10141,6 +10474,19 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       else right.push(t("editor.asset.applyHint"));
       ruleInfoBody.textContent = right.join("\n");
 
+      if (thumbnails) {
+        thumbnails.replaceChildren();
+        if (asset?.frames?.length === rule.value) {
+          asset.frames.forEach((frame, hour) => {
+            const cell = document.createElement("div");
+            const canvas = document.createElement("canvas");
+            canvas.width = canvas.height = 96;
+            drawImageContain(canvas.getContext("2d"), frame, 0, 0, canvas.width, canvas.height);
+            cell.append(canvas, `${pad2(hour)}:00`);
+            thumbnails.appendChild(cell);
+          });
+        }
+      }
       clearBtn.disabled = !asset;
     };
 
@@ -10191,12 +10537,15 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     });
 
     refresh();
-    wrap.append(head, pickHint, fileInput, infoGrid);
+    wrap.append(head, pickHint, fileInput);
+    if (thumbnails) wrap.appendChild(thumbnails);
+    wrap.appendChild(infoGrid);
     return wrap;
   }
 
   function rebuildItemEditor() {
     dom.itemEditor.innerHTML = "";
+    if (sidebarBrowseMode === "local") checkDisplay(); else warnings.replaceChildren();
     const item = state.config.ItemList[state.selectedIndex];
     if (!item) {
       const tip = document.createElement("div");
@@ -10217,6 +10566,8 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
 
     const rotateSingleImage = ROTATE_SINGLE_IMAGE_DISP_IDS.has(currentDisp);
     editorFields.forEach((field) => {
+      if(tf.component(currentDisp) && !["disp","x","y","w","h"].includes(field.key))return;
+      if(tf.definition(currentDisp) && field.key==="__preview_text__")return;
       if (
         field.key === "hier" &&
         !(IMAGE_DISP_IDS.has(currentDisp) || PHOTO_ALBUM_PREVIEW_DISP_IDS.has(currentDisp))
@@ -10295,6 +10646,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
         }
         controlNode = input;
       }
+      if(tf.component(currentDisp) && ["w","h"].includes(field.key)) input.disabled=true;
       const onFieldChange = () => {
         const current = state.config.ItemList[state.selectedIndex];
         if (!current) return;
@@ -10305,11 +10657,22 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
         } else if (field.key === "disp") {
           const nextDisp = toNum(input.value, NaN);
           if (!Number.isFinite(nextDisp)) return;
-          current[field.key] = nextDisp;
+          if(tf.component(nextDisp) && !tf.component(current.disp)){
+            try {tf.assignSlot(state.config.ItemList,current);} catch(error){alert(error.message);rebuildItemEditor();return;}
+            current.angle=0;
+          } else if((tf.component(current.disp) && !tf.component(nextDisp)) || (tf.definition(current.disp)?.kind === "style" && nextDisp !== current.disp)) {
+            current.item_id="";
+          }
+          current.disp=nextDisp;
+          if (usesDisplayFont(current)) {
+            const fonts = editorFonts();
+            if (!fonts.has(Number(current.font))) current.font = defaultTextFont(fonts);
+          }
         } else if (field.key === "hier") {
           current[field.key] = toNum(input.value, 0);
         } else if (field.key === "font") {
-          current[field.key] = toNum(input.value, toNum(current[field.key], 0));
+          if (!editorFonts().has(Number(input.value))) { rebuildItemEditor(); return; }
+          current[field.key] = Number(input.value);
         } else if (field.key === "alig") {
           current[field.key] = toNum(input.value, toNum(current[field.key], 0));
         } else if (field.type === "number") {
@@ -10340,67 +10703,26 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       dom.itemEditor.appendChild(wrap);
     });
 
+    mountSettings({root:dom.itemEditor,config:state.config,item,api:divoomStoreJson,deviceId:resolveStoreApiDeviceId(),changed:()=>redrawSettings()});
+    if(tf.component(currentDisp)||tf.album(currentDisp))return;
     const localAssetEditor = buildLocalAssetEditor(item);
     if (localAssetEditor) dom.itemEditor.appendChild(localAssetEditor);
   }
 
-  function getPlaceholderText(disp, item) {
+  function getPlaceholderText(disp, item, allowIdentifier=true) {
+    if (disp === 365) {
+      const value = tf.lookup(state.config, item)?.ItemValue;
+      const date = new Date(Number(value) * 1000);
+      if (value && Number.isFinite(date.getTime())) return date.toISOString().slice(0, 10).replaceAll("-", ".");
+    }
     const now = new Date();
-    const hour2 = pad2(now.getHours());
-    const min2 = pad2(now.getMinutes());
-    const weekdayEn = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
-    const weekdayCn = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
-    const monEn = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
-
+    const basic = basicText(disp, now);
+    if (basic != null) return basic;
     if (APP_DATA_DISP_IDS.has(disp)) return "42";
     if (NETWORK_TEXT_DISP_IDS.has(disp)) return "NET:OK";
     if (disp >= 261 && disp < 280) return "SUB DIAL";
 
     switch (disp) {
-      case 1:
-        return pad2(now.getSeconds());
-      case 2:
-        return min2;
-      case 3:
-        return hour2;
-      case 4:
-        return `${hour2}:${min2}`;
-      case 5:
-        return `${hour2}:${min2}:${pad2(now.getSeconds())}`;
-      case 406:
-        return hour2[0];
-      case 407:
-        return hour2[1];
-      case 408:
-        return min2[0];
-      case 409:
-        return min2[1];
-      case 6:
-      case 37:
-      case 170:
-      case 195:
-      case 213:
-      case 214:
-        return weekdayEn[now.getDay()];
-      case 12:
-        return weekdayCn[now.getDay()];
-      case 7:
-      case 196:
-        return String(now.getFullYear());
-      case 8:
-      case 215:
-      case 216:
-        return pad2(now.getDate());
-      case 9:
-        return pad2(now.getMonth() + 1);
-      case 535:
-        return ["一月", "二月", "三月", "四月", "五月", "六月", "七月", "八月", "九月", "十月", "十一月", "十二月"][now.getMonth()];
-      case 15:
-        return now.getHours() >= 12 ? "PM" : "AM";
-      case 19:
-      case 33:
-      case 166:
-        return "45dB";
       case 20:
       case 29:
         return "初五";
@@ -10418,48 +10740,8 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
         return "忌 熬夜";
       case 26:
         return "天秤座";
-      case 27:
-      case 180:
-      case 194:
-        return monEn[now.getMonth()];
-      case 31:
-        return ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"][now.getDay()];
-      // DIVOOM_CLOCK_DISP_SUPPORT_TEMP_DIGIT：固件为纯数字分段，不包含 °C/°F 等单位
-      case 32:
-        return "23";
-      // TEMP_DIGIT2：数字 + °（无 C/F）
-      case 254:
-        return "23°";
-      // TEMP_DIGIT3：数字 + ℃ 或 ℉（设备按设定二选一）；预览示例用 ℃ 字符
-      case 339:
-        return "23℃";
-      // DIVOOM_CLOCK_DISP_SUPPORT_HUMI_ONLY_NUM：仅湿度数值；百分号画在背景图上
-      case 342:
-        return "50";
-      case 82:
-      case 83:
-      case 86:
-      case 87:
-      case 90:
-      case 91:
-      case 94:
-      case 95:
-      case 96:
-      case 97:
-      case 147:
-      case 148:
-      case 149:
-      case 157:
-      case 238:
-      case 239:
-        return "23°C";
       case 35:
         return "Divoom";
-      case 36:
-      case 158:
-        return `${pad2(now.getMonth() + 1)}-${now.getFullYear()}`;
-      case 39:
-        return `${monEn[now.getMonth()]}.${pad2(now.getDate())}`;
       case 49:
       case 56:
       case 104:
@@ -10469,65 +10751,28 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       case 220:
         return "HELLO DIVOOM";
       case 51:
-      case 109:
       case 198:
-      case 202:
-      case 203:
         return "12";
-      case 53:
-        return `${pad2(now.getDate())} ${monEn[now.getMonth()]} ${now.getFullYear()}`;
-      case 54:
       case 81:
       case 85:
       case 89:
       case 93:
       case 240:
         return "Sunny";
-      case 75:
-      case 76:
-        return `${pad2((now.getHours() + 8) % 24)}:${pad2(now.getMinutes())}`;
       case 77:
         return "TOKYO";
-      case 80:
-      case 84:
-      case 88:
-      case 92:
-      case 169:
-        return "FRI";
       case 101:
         return "甲辰年 三月初五";
       case 102:
         return "宜运动 忌拖延";
       case 103:
         return "三月 初五";
-      case 153:
-        return formatDate(now);
-      case 156:
-        return `${pad2(now.getMonth() + 1)}/${pad2(now.getDate())}`;
-      case 176:
-        return "06:08";
-      case 177:
-        return "18:42";
       case 178:
         return "Team Sync";
-      case 179:
-        return "10:00";
       case 182:
         return "ALARM";
       case 191:
         return "TIDE";
-      case 193:
-        return `${pad2(now.getMonth() + 1)}/${pad2(now.getDate())}/${String(now.getFullYear()).slice(-2)}`;
-      case 199:
-        return String(now.getHours());
-      case 200:
-        return String(now.getMinutes());
-      case 201:
-        return String(now.getSeconds());
-      case 204:
-        return "06:08 / 18:42";
-      case 205:
-        return "01:25:10";
       case 208:
       case 211:
       case 212:
@@ -10536,6 +10781,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       case 241:
         return String(now.getDate());
       default:
+        if (!allowIdentifier) return null;
         return item.item_id ? String(item.item_id) : `DISP_${disp}`;
     }
   }
@@ -10619,8 +10865,8 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
   }
 
   function drawImageContain(ctx, img, boxX, boxY, boxW, boxH) {
-    const iw = img.naturalWidth;
-    const ih = img.naturalHeight;
+    const iw = img.displayWidth || img.naturalWidth || img.width;
+    const ih = img.displayHeight || img.naturalHeight || img.height;
     if (!iw || !ih) return;
     const scale = Math.min(boxW / iw, boxH / ih);
     const dw = iw * scale;
@@ -10773,6 +11019,37 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     };
   }
 
+  function canPreviewLayer(layer) {
+    const disp=Number(layer.disp);
+    // Placeholders such as "42" or "NET:OK" do not represent a data-driven subclock.
+    if (APP_DATA_DISP_IDS.has(disp) || NETWORK_TEXT_DISP_IDS.has(disp)) return false;
+    return PHOTO_ALBUM_PREVIEW_DISP_IDS.has(disp) || POINTER_DISP_IDS.has(disp) || (!IMAGE_DISP_IDS.has(disp) && !tf.component(disp) &&
+      !!getPlaceholderText(disp,layer,false));
+  }
+
+  function drawComponentLayer(ctx, layer) {
+    const disp = Number(layer.disp);
+    ctx.save();
+    ctx.globalAlpha *= clamp(toNum(layer.transp,100),0,100)/100;
+    if (PHOTO_ALBUM_PREVIEW_DISP_IDS.has(disp)) drawPhotoAlbumDemoPreview(ctx,layer,disp);
+    else if (POINTER_DISP_IDS.has(disp)) drawPointer(ctx,layer,disp);
+    else if (!IMAGE_DISP_IDS.has(disp) && !tf.component(disp)) {
+      const text=getPlaceholderText(disp,layer,false);
+      if(text) drawTextItem(ctx,layer,disp,text);
+    }
+    ctx.restore();
+  }
+
+  function textFontSize(item) {
+    const h = Math.max(8, toNum(item.h, 40));
+    return Math.max(8, toNum(item.size ?? item.font_size, Math.min(60, Math.round(h * 0.8))));
+  }
+
+  function canvasTextFont(item, fontId) {
+    const family = fontStore.getFamily(fontId);
+    return `${textFontSize(item)}px ${family ? `"${family}"` : "sans-serif"}`;
+  }
+
   function drawTextItem(ctx, item, disp, text) {
     const x = toNum(item.x, 0);
     const y = toNum(item.y, 0);
@@ -10780,7 +11057,6 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     const h = Math.max(8, toNum(item.h, 40));
     const angle = toNum(item.angle, 0);
     const fontId = resolveItemFontId(item);
-    const fontSize = Math.max(8, toNum(item.size ?? item.font_size, Math.min(60, Math.round(h * 0.8))));
     const isImageFont = fontStore.isImageFont(fontId);
     const spacingPx = normalizeCharSpacing(item.sep, 0);
     const color1 = ensureColorHex(item.color_1, "#ffffff");
@@ -10796,9 +11072,8 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
         ctx.fillRect(x, y, w, h);
       }
 
-      const family = fontStore.getFamily(fontId);
       const align = guessAlign(item.alig ?? item.align);
-      ctx.font = `${fontSize}px ${family ? `"${family}"` : "sans-serif"}`;
+      ctx.font = canvasTextFont(item, fontId);
       ctx.fillStyle = colorToRgba(color1, 1);
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
@@ -10807,7 +11082,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
 
       if (MULTI_LINE_DISP_IDS.has(disp) && text.length > 12) {
         const lines = wrapTextByWidth(ctx, text, Math.max(12, w - 6), spacingPx);
-        const lineH = Math.max(12, fontSize * 1.12);
+        const lineH = Math.max(12, textFontSize(item) * 1.12);
         const startY = y + (h - lineH * lines.length) / 2 + lineH / 2;
         lines.forEach((line, i) => {
           const lw = spacingPx === 0 ? ctx.measureText(line).width : measureTextWithSpacing(ctx, line, spacingPx);
@@ -10901,6 +11176,18 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     ctx.strokeStyle = "rgba(240,251,255,0.95)";
     ctx.lineWidth = 2;
     ctx.strokeRect(px + 8, py + 8, pw - 16, ph - 16);
+    if(!tf.component(disp)){
+      const scale=state.width/(dom.canvas.clientWidth||state.width);
+      ctx.lineWidth=1.5*scale;
+      ctx.fillStyle="#fff";
+      ctx.strokeStyle="#1268bc";
+      for(const grip of grips({x,y,w,h},scale)){
+        ctx.beginPath();
+        ctx.arc(grip.x,grip.y,4*scale,0,Math.PI*2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
 
     ctx.restore();
   }
@@ -10932,26 +11219,33 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     return { tier, stableIdx };
   }
 
-  function renderWatchface({ showSelection = true } = {}) {
-    if (dom.canvas.width !== state.width) dom.canvas.width = state.width;
-    if (dom.canvas.height !== state.height) dom.canvas.height = state.height;
-    drawBackground(watchCtx);
-
-    const list = state.config.ItemList || [];
-    const indexed = list.map((item, idx) => ({ item, idx }));
-    indexed.sort((a, b) => {
+  function paintOrder(list) {
+    return list.map((item, idx) => ({ item, idx })).sort((a, b) => {
       const ka = hierPaintSortKey(a.item, a.idx);
       const kb = hierPaintSortKey(b.item, b.idx);
       if (ka.tier !== kb.tier) return ka.tier - kb.tier;
       return ka.stableIdx - kb.stableIdx;
     });
 
-    for (const { item, idx } of indexed) {
+  }
+
+  function renderWatchface({ showSelection = true } = {}) {
+    if (dom.canvas.width !== state.width) dom.canvas.width = state.width;
+    if (dom.canvas.height !== state.height) dom.canvas.height = state.height;
+    drawBackground(watchCtx);
+
+    const list = state.config.ItemList || [];
+    for (const { item, idx } of paintOrder(list)) {
       const disp = toNum(item.disp, 0);
       const alpha = clamp(toNum(item.transp, 100) / 100, 0, 1);
       watchCtx.save();
       watchCtx.globalAlpha = alpha;
-      if (POINTER_DISP_IDS.has(disp)) {
+      const setting=tf.lookup(state.config,item);
+      if ((tf.component(disp)||tf.album(disp)) && drawSettingPreview(watchCtx,item,setting,()=>renderWatchface(),drawComponentLayer,canPreviewLayer)) {
+        // Selected catalog image is already drawn.
+      } else if(tf.component(disp)) {
+        drawImagePlaceholder(watchCtx,item,disp,t("tf.components"));
+      } else if (POINTER_DISP_IDS.has(disp)) {
         if (!drawLocalDispAsset(watchCtx, item, disp)) drawPointer(watchCtx, item, disp);
       } else if (IMAGE_DISP_IDS.has(disp) || item.image_id > 0 || !!item.image_addr) {
         if (!(PHOTO_ALBUM_PREVIEW_DISP_IDS.has(disp) && drawPhotoAlbumDemoPreview(watchCtx, item, disp))) {
@@ -10961,7 +11255,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
           }
         }
       } else {
-        const txt = state.previewTextOverrides.get(idx) || getPlaceholderText(disp, item);
+        const txt = setting?.ItemType === 0 ? setting.ItemValue : state.previewTextOverrides.get(idx) || getPlaceholderText(disp, item);
         drawTextItem(watchCtx, item, disp, txt);
       }
       watchCtx.restore();
@@ -11344,7 +11638,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
   function onDupItem() {
     if (state.selectedIndex < 0) return;
     const src = state.config.ItemList[state.selectedIndex];
-    if (!src) return;
+    if (!src || tf.component(src.disp)) return;
     const srcItemId = String(src.item_id || "").trim();
     const clone = normalizeItem(
       { ...src, item_id: srcItemId ? `${srcItemId}_copy` : "" },
@@ -11671,10 +11965,9 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     await loadTemplateConfigIds();
     await ensureBundledStarterWatchfaceIfLibraryEmpty();
 
-    const lastId = getLastActiveId();
-    const rec = lastId ? getWatchface(lastId) : null;
+    const rec = preferredLocalRecord(getLastActiveId());
     if (rec) {
-      activeLocalWatchfaceId = lastId;
+      activeLocalWatchfaceId = rec.id;
       await restoreWorkspaceFromRecord(rec);
       namingPromptDismissed = true;
     } else {

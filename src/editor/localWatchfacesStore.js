@@ -1,3 +1,5 @@
+import { normalizeDeviceClockBindings } from "./deviceClockBindings.js";
+
 export const STORAGE_KEY = "divoom_local_watchfaces_v1";
 export const LAST_ACTIVE_ID_KEY = "divoom_last_active_watchface_id";
 /** Stable id for the bundled 「立体方块2」preset seeded on first launch (empty library). */
@@ -23,6 +25,39 @@ function readLegacyWatchfaces() {
 
 function sortRows(rows) {
   return rows.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+}
+
+function bindings(row) {
+  const links = Object.entries(normalizeDeviceClockBindings(row));
+  if (links.length) return links;
+  // Some older saves only carry the device and clock in their upload state.
+  return Object.entries(row.deviceUploadStates || {})
+    .map(([device, state]) => [device, Number(state?.clockId)])
+    .filter(([device, clock]) => Number(device) > 0 && Number.isSafeInteger(clock) && clock > 0);
+}
+
+export function visibleOnDevice(row, deviceId) {
+  if (!row) return false;
+  const links = bindings(row);
+  return !links.length || links.some(([id]) => id === String(deviceId));
+}
+
+// A pre-isolation workspace could have multiple device clocks. Keep the
+// existing asset key until each independent copy is next saved or removed.
+function splitDeviceCopies(row) {
+  const links = bindings(row);
+  if (!links.length || (links.length === 1 && row.deviceClockIds?.[links[0][0]])) return [row];
+  return links.map(([device, clock], i) => {
+    const revisions = { ...row.lanActionRevisions };
+    for (const key of ["appliedByDevice", "uploadedByDevice", "deviceSnapshots", "uploadSnapshots"]) {
+      if (revisions[key]) revisions[key] = { [device]: revisions[key][device] };
+    }
+    return {
+      ...row, id: i ? newWatchfaceId() : row.id, lanActionRevisions: revisions,
+      config: { ...row.config, ClockId: Number(clock) }, deviceClockIds: { [device]: Number(clock) },
+      deviceUploadStates: row.deviceUploadStates?.[device] ? { [device]: row.deviceUploadStates[device] } : {}
+    };
+  });
 }
 
 function openDatabase() {
@@ -59,7 +94,7 @@ export function initializeWatchfacesStore() {
       database = await openDatabase();
     } catch {
       // Keep the old storage path available when IndexedDB is blocked.
-      cachedRows = sortRows(legacyRows);
+      cachedRows = sortRows(legacyRows.flatMap(splitDeviceCopies));
       return;
     }
     const storedRows = await transact("readonly", (store, setResult) => {
@@ -74,12 +109,17 @@ export function initializeWatchfacesStore() {
       merged.set(row.id, row);
       return true;
     });
+    const rows = [...merged.values()].flatMap(row => {
+      const copies = splitDeviceCopies(row);
+      if (copies[0] !== row) toMigrate.push(...copies);
+      return copies;
+    });
     if (toMigrate.length) {
       await transact("readwrite", (store) => {
         for (const row of toMigrate) store.put(row);
       });
     }
-    cachedRows = sortRows([...merged.values()]);
+    cachedRows = sortRows(rows);
     try {
       localStorage.removeItem(STORAGE_KEY);
     } catch {

@@ -89,4 +89,26 @@ assert.equal(store.getWatchface("concurrent-b")?.id, "concurrent-b");
 await store.removeWatchface("large");
 assert.equal(store.getWatchface("large"), null);
 assert.equal(rows.has("large"), false);
+
+await store.upsert({
+  id: "shared-old", config: { ClockId: 60001 }, deviceClockIds: { 11: 60001, 22: 60002 },
+  deviceUploadStates: { 11: { clockId: 60001 }, 22: { clockId: 60002 } },
+  lanActionRevisions: { uploadedByDevice: { 11: 3, 22: 7 } }
+});
+await store.upsert({ id: "old-upload", deviceUploadStates: { 11: { clockId: 60003 } } });
+const migrated = await import("../src/editor/localWatchfacesStore.js?device-split");
+await migrated.initializeWatchfacesStore();
+const first = migrated.getWatchface("shared-old");
+const second = migrated.listWatchfaces().find(row => row.deviceClockIds?.[22] === 60002);
+assert.equal(migrated.visibleOnDevice(migrated.getWatchface("migrate"), 0), true);
+assert.equal(migrated.visibleOnDevice(first, 0), false);
+assert.equal(migrated.visibleOnDevice(first, 22), false);
+assert.equal(migrated.visibleOnDevice(first, "11"), true);
+assert.deepEqual(rows.get("old-upload").deviceClockIds, { 11: 60003 });
+assert.notEqual(first.id, second.id);
+assert.equal(second.config.ClockId, 60002);
+assert.deepEqual(second.lanActionRevisions.uploadedByDevice, { 22: 7 });
+assert.deepEqual(rows.get(second.id).deviceUploadStates, { 22: { clockId: 60002 } });
+await migrated.removeWatchface(first.id);
+assert.deepEqual(rows.get(second.id).deviceClockIds, { 22: 60002 });
 console.log("PASS: legacy watchfaces migrate to IndexedDB; large, concurrent, and failed saves remain consistent");

@@ -62,6 +62,19 @@ test("new firmware elements are selectable with correct image rules and shared s
   assert.notEqual(context.getTemplateSlotByItem(10, { disp: 13 }), context.getTemplateSlotByItem(10, { disp: 46 }));
 });
 
+test("hourly background accepts exactly 24 images and uses the local hour", () => {
+  const catalog = JSON.parse(fs.readFileSync(new URL("../public/disp/disp_info.cfg", import.meta.url), "utf8"));
+  const timeImages = catalog.ClassifyList.find(group => group.ID === 18);
+  assert.ok(timeImages.DispItemList.some(row => row.ItemId === 556));
+  assert.ok(vm.runInContext("IMAGE_DISP_IDS.has(556) && DISP_NAME_MAP[556] && DISP_COMMENT_ZH_MAP[556]", context));
+  const rule = vm.runInContext("LOCAL_ASSET_DISP_RULES.get(556)", context);
+  assert.deepEqual({ ...rule }, { mode: "exact", value: 24 });
+  for (let hour = 0; hour <= 24; hour++) {
+    const date = new Date(2026, 9, 19, hour, 59, 59);
+    assert.equal(context.getDispFrameSlot(556, date), hour % 24);
+  }
+});
+
 test("weekday images start on Monday and future days wrap through Sunday", () => {
   for (let day = 18; day <= 24; day++) {
     const date = new Date(2026, 9, day, 12);

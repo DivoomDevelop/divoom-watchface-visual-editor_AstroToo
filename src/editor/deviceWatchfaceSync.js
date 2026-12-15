@@ -24,7 +24,7 @@ export async function downloadWatchfaceAsset(path, origin = "") {
 }
 
 /** Import only cloud clocks absent from the selected device's local library. */
-export async function syncDeviceWatchfaces({ deviceId, storeJson, list, save, loadAsset }) {
+export async function syncDeviceWatchfaces({ deviceId, storeJson, list, save, loadAsset, loadSettings }) {
   const id = positiveId(deviceId);
   if (!id) return { imported: 0, errors: [], clockInfo: null };
   const idResult = await storeJson("Channel/GetDeviceClockIdList", { DeviceId: id });
@@ -56,6 +56,15 @@ export async function syncDeviceWatchfaces({ deviceId, storeJson, list, save, lo
         DeviceImageUrl: bgPath, AppImageUrl: previewPath,
         ItemList: row.ItemList.map((item) => ({ ...item }))
       };
+      if (loadSettings && !config.AppList?.[0]?.ItemList?.length) {
+        try {
+          const apps = await loadSettings(config);
+          if (apps?.length) Object.assign(config, {AppList:apps, AppNum:apps.length});
+        } catch (error) {
+          // A temporary LAN failure must not prevent the cloud design from loading.
+          errors.push({clockId,error});
+        }
+      }
       const assets = new Map();
       async function asset(path) {
         if (!path) return "";

@@ -218,6 +218,7 @@ const FIRMWARE_FRAME_RULES = new Map([
   [541, { mode: "multiple", value: 7 }],
   [542, { mode: "multiple", value: 7 }],
   [543, { mode: "multiple", value: 7 }],
+  [556, { mode: "exact", value: 24 }],
   [281, { mode: "multiple", value: 10 }],
   [282, { mode: "multiple", value: 10 }],
   [283, { mode: "multiple", value: 10 }],

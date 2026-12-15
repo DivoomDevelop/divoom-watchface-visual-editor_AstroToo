@@ -114,13 +114,15 @@ const loadContext = vm.createContext({
   lanShareBusy: false,
   state: { config: { ClockId: 60002 } },
   ensureWorkspaceHandledBeforeSwitch: async () => true,
-  getWatchface: id => ({ id, config: { ClockId: 60002 } }),
+  visibleLocalRecord: id => id === "other-device" ? null : ({ id, config: { ClockId: 60002 } }),
   setLastActiveId() {},
   restoreWorkspaceFromRecord: async record => { restoredIds.push(record.id); },
   refreshLocalWatchfaceListUi() {},
   selectLocalWatchfaceOnDevice: async id => { selectedIds.push(id); return true; }
 });
 vm.runInContext(loadSource, loadContext);
+await loadContext.loadLocalWatchfaceById("other-device");
+assert.deepEqual(restoredIds, []);
 await loadContext.loadLocalWatchfaceById("saved-clock");
 assert.deepEqual(restoredIds, ["saved-clock"], "opening a saved design restores its current local content");
 assert.equal(loadContext.activeLocalWatchfaceId, "saved-clock");

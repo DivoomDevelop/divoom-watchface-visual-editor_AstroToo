@@ -10,9 +10,11 @@ const DIVOOM_CHINA_REVIEW_API_BASE = "https://appchina.divoom-gz.com";
 export function resolveChinaStoreApiUrl(command) {
   const cmd = String(command || "").trim().replace(/^\//, "");
   if (!cmd) throw new Error("empty store API command");
-  const useHttpsApi = cmd === "Device/GetClockInfoV3"
+  const useHttpsApi = ["Channel/GetAppModuleListForDevice","Channel/GetSubClockList","Channel/StoreClockGetList"].includes(cmd)
+    || cmd === "Device/GetClockInfoV3"
     || cmd === "Channel/GetDeviceClockIdList"
     || cmd === "Channel/GetUserClockReview"
+    || cmd === "Channel/DelDeviceClockInfo"
     || cmd === "Channel/GetDeviceClockInfo";
   const useProxy =
     typeof import.meta !== "undefined" &&
@@ -40,7 +42,8 @@ export function createDivoomChinaStoreJson(getDeviceId) {
       res = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json;charset=UTF-8" },
-        body: JSON.stringify(envelope)
+        body: JSON.stringify(command==="Channel/GetAppModuleListForDevice" ? {DeviceId:envelope.DeviceId} : envelope),
+        signal: command === "Channel/DelDeviceClockInfo" || command === "Channel/GetSubClockList" || command === "Channel/GetAppModuleListForDevice" ? AbortSignal.timeout(12000) : undefined
       });
     } catch (e) {
       throw new Error(`store API network error: ${e?.message || e}`);
