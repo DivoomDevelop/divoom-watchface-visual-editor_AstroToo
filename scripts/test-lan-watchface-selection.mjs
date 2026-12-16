@@ -82,6 +82,40 @@ deviceChanged = true;
 buttonContext.refreshLanActionButtons();
 assert.equal(dom.btnLanCreateOnDevice.disabled, false, "changed new clock can be created");
 
+const createContext = vm.createContext({ ...buttonContext, dom, state: { config: {
+  ClockId: 0, ItemList: [{ disp: 556, bundle_image: "hour.bin" }, { disp: 66 }]
+} } });
+const alerts = [];
+const noop = () => {};
+Object.assign(createContext, {
+  resolveClockBindingDeviceId: () => 1, fontStore: { log: noop }, deviceFonts: {},
+  remapUnavailableStateFontsForLan: noop, checkBeforeSend: noop,
+  resolveLanMultipartDialSecondPart: () => ({}), assertNonEmptyDialImageBlob: noop,
+  buildCreateClockMetadata: () => createContext.state.config,
+  sanitizeItemListImageAddrForLanUpload: items => ({ items, stripped: [] }),
+  logLanMultipartMetadata: noop, errorToText: e => e.message, alert: msg => alerts.push(msg),
+  divoomCreateMultipart: () => { throw Error("bundle_image: disp has no user image slot"); },
+  extractLanResponseClockId: data => data.ClockId, activeDeviceUploadStates: {},
+  activeDeviceClockIds: {}, withDeviceUploadState: noop, withDeviceClockId,
+  refreshToolbarClockIdUi: noop, rebuildItemEditor: noop, activeLocalWatchfaceId: null,
+  captureLanBaseline: () => { deviceChanged = false; }, refreshLocalWatchfaceListUi: noop
+});
+vm.runInContext(refreshSource, createContext);
+for (const name of ["function formatLanCreateFailureAlert", "async function lanSubmitDeviceCreateWithName"]) {
+  const start = source.indexOf("  " + name + "(");
+  assert.ok(start >= 0);
+  vm.runInContext(source.slice(start, source.indexOf("\n  }", start) + 4), createContext);
+}
+await createContext.lanSubmitDeviceCreateWithName("Fuji Dawn");
+assert.match(alerts[0], /#0 \(disp=556\)/);
+assert.doesNotMatch(alerts[0], /#1/);
+assert.match(alerts[0], /hourlyBackgroundFirmware/);
+assert.equal(dom.btnLanCreateOnDevice.disabled, false, "failed creation can be retried");
+assert.equal(dom.btnLanShareWatchface.disabled, true);
+createContext.divoomCreateMultipart = () => ({ ClockId: 60001 });
+await createContext.lanSubmitDeviceCreateWithName("Fuji Dawn");
+assert.equal(dom.btnLanShareWatchface.disabled, false, "successful retry enables upload");
+
 const calls = [];
 const logs = [];
 const selectContext = vm.createContext({

@@ -6,13 +6,13 @@
 
 | Platform | Installer |
 | --- | --- |
-| Windows 64-bit | [Download Windows installer (.exe)](https://github.com/DivoomDevelop/divoom-watchface-visual-editor_AstroToo/releases/download/desktop-test-20261216-v0.1.7/AstroToo-Watchface-Editor-0.1.7-win-x64-setup.exe) |
-| Mac — Apple silicon | [Download Mac Apple silicon installer (.dmg)](https://github.com/DivoomDevelop/divoom-watchface-visual-editor_AstroToo/releases/download/desktop-test-20261216-v0.1.7/AstroToo-Watchface-Editor-0.1.7-mac-arm64.dmg) |
-| Mac — Intel | [Download Mac Intel installer (.dmg)](https://github.com/DivoomDevelop/divoom-watchface-visual-editor_AstroToo/releases/download/desktop-test-20261216-v0.1.7/AstroToo-Watchface-Editor-0.1.7-mac-x64.dmg) |
+| Windows 64-bit | [Download Windows installer (.exe)](https://github.com/DivoomDevelop/divoom-watchface-visual-editor_AstroToo/releases/download/desktop-test-20261216-v0.1.8/AstroToo-Watchface-Editor-0.1.8-win-x64-setup.exe) |
+| Mac — Apple silicon | [Download Mac Apple silicon installer (.dmg)](https://github.com/DivoomDevelop/divoom-watchface-visual-editor_AstroToo/releases/download/desktop-test-20261216-v0.1.8/AstroToo-Watchface-Editor-0.1.8-mac-arm64.dmg) |
+| Mac — Intel | [Download Mac Intel installer (.dmg)](https://github.com/DivoomDevelop/divoom-watchface-visual-editor_AstroToo/releases/download/desktop-test-20261216-v0.1.8/AstroToo-Watchface-Editor-0.1.8-mac-x64.dmg) |
 
-All installers include 16 offline templates and their resources. Build 26 is a test version. Windows is unsigned and macOS uses ad hoc signing without notarization.
+All installers include 16 offline templates and their resources. Build 27 is a test version. Windows is unsigned and macOS uses ad hoc signing without notarization.
 
-[Release notes and all downloads](https://github.com/DivoomDevelop/divoom-watchface-visual-editor_AstroToo/releases/tag/desktop-test-20261216-v0.1.7)
+[Release notes and all downloads](https://github.com/DivoomDevelop/divoom-watchface-visual-editor_AstroToo/releases/tag/desktop-test-20261216-v0.1.8)
 
 PC watchface editor for **AstroToo** devices (**480×480** logical canvas). Forked from [divoom-watchface-visual-editor_v2](https://github.com/DivoomDevelop/divoom-watchface-visual-editor_v2).
 
@@ -39,9 +39,9 @@ Open the local URL printed by Vite to preview source changes.
 
 ## Watchface upload and review
 
-The editor can create a watchface on a selected AstroToo, update its device configuration, upload it privately or submit it for public review, and show its current server status in **My designs**. Status is matched by the selected device's `DeviceId` and that design's `ClockId`. By default, uploads include a 500×500 JPG preview of the current watchface. Custom square images larger than 500×500 pixels are reduced to that size. Smaller images keep their original dimensions.
+The editor can create a watchface on a selected AstroToo, update its device configuration, upload it privately or submit it for public review, and show its current server status in **My designs**. Status is matched by the selected device's `DeviceId` and that design's `ClockId`. The default APP cover is a 500×500 JPG. Custom JPGs and WebPs (including animations) are center-cropped to a square and downscaled proportionally to at most 500×500. The editor generates a separate 60×60 JPG from the rendered watchface. The device background stays separate.
 
-For usage, protocol details, and the `Status` meanings, see [Watchface upload and review](docs/WATCHFACE_SHARE.en.md) or the [Chinese guide](docs/WATCHFACE_SHARE.md). The feature needs device firmware with `SupportsClockShare` and the proxy routes provided by the desktop app or the Vite development server.
+For usage, protocol details, and the `Status` meanings, see [Watchface upload and review](docs/WATCHFACE_SHARE.en.md) or the [Chinese guide](docs/WATCHFACE_SHARE.md). The feature needs device firmware with `SupportsClockShare` and `SupportsSeparateClockPreviews`, plus the proxy routes provided by the desktop app or the Vite development server.
 
 ## AI / LLM authoring
 

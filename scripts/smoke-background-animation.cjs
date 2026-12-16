@@ -12,7 +12,7 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 app.whenReady().then(async () => {
-  const bundleRoot = path.join(__dirname, "..", "dist");
+  const bundleRoot = process.env.ASTROTOO_SMOKE_DIST || path.join(__dirname, "..", "dist");
   const assetRoot = path.join(profile, "downloaded-assets");
   protocol.handle("astrotoo", (request) => handleAppRequest(request, { bundleRoot, assetRoot, net }));
   const window = new BrowserWindow({ show: false, webPreferences: {
@@ -79,8 +79,30 @@ app.whenReady().then(async () => {
         const value = await savedRecord();
         return value?.backgroundDataUrl?.startsWith('data:image/webp;base64,') ? value : null;
       }, 'saved animated background');
-      return { liveFrames, savedMime: record.backgroundDataUrl.slice(0, 30), hasWebp: true };
+      const cover = await fetch('/template/29/21790.webp').then(res => res.arrayBuffer());
+      const files = new DataTransfer();
+      files.items.add(new File([cover], 'cover.webp', { type: 'image/webp' }));
+      const picker = document.getElementById('input-app-preview-file');
+      picker.files = files.files;
+      picker.dispatchEvent(new Event('change', { bubbles: true }));
+      const saved = await until(async () => {
+        const row = await savedRecord();
+        return row?.appPreviewDataUrl?.startsWith('data:image/webp;base64,') && row;
+      }, 'cropped WebP cover');
+      const decoder = new ImageDecoder({
+        type: 'image/webp', data: await fetch(saved.appPreviewDataUrl).then(res => res.arrayBuffer())
+      });
+      await decoder.tracks.ready;
+      const count = decoder.tracks.selectedTrack.frameCount;
+      for (let i = 0; i < count; i++) {
+        const { image } = await decoder.decode({ frameIndex: i, completeFramesOnly: true });
+        if (image.displayWidth !== 84 || image.displayHeight !== 84) throw Error('Wrong APP crop');
+        image.close();
+      }
+      decoder.close();
+      return { liveFrames, savedMime: record.backgroundDataUrl.slice(0, 30), hasWebp: true, coverFrames: count };
     })()`);
+    assert.equal(before.coverFrames, 6, "APP center crop must retain the animation");
     assert.ok(before.liveFrames > 1, "misnamed WebP background did not animate");
     assert.equal(before.hasWebp, true, "saved design flattened the animated WebP");
 

@@ -46,14 +46,12 @@ import {
 } from "./deviceClockBindings.js";
 import { watchfaceDeletionTarget } from "./watchfaceDeletion.js";
 import {
-  APP_PREVIEW_MAX_DIMENSION,
   USER_CREATIONS_CLASSIFY_ID,
   deviceUploadStateFromClock,
-  encodeDevicePreviewJpeg,
+  encodeWatchfacePreviews,
   getDeviceUploadState,
   normalizeDeviceUploadStates,
-  renderAppPreview,
-  validateAppPreviewImage,
+  prepareAppPreview,
   withDeviceUploadState
 } from "./watchfaceUpload.js";
 import * as tf from "./clockSettings.js";
@@ -1502,7 +1500,8 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     540: 141,
     541: 142,
     542: 143,
-    543: 144
+    543: 144,
+    556: 147
   });
 
   const LOCAL_ASSET_DISP_RULES = new Map([
@@ -6570,13 +6569,6 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
           const img = new Image();
           img.onload = () => {
             if (state.config !== config) return resolve();
-            const dimensions = validateAppPreviewImage(img);
-            if (!dimensions.ok) {
-              dom.inputAppPreviewFile.value = "";
-              alert(t("lan.upload.previewDimensions", dimensions));
-              reject(new Error("Invalid APP preview dimensions"));
-              return;
-            }
             clearAppPreviewObjectUrl();
             restoreLanAssetKey(img, rec.appPreviewAssetKey);
             state.appPreviewImage = img;
@@ -8646,9 +8638,16 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     );
   }
 
-  function formatLanCreateFailureAlert(msg) {
+  function formatLanCreateFailureAlert(msg, items = []) {
     const raw = String(msg || "").trim();
     if (!raw) return t("lan.err.returnCode", { code: "?" });
+    if (/bundle_image: disp has no user image slot/i.test(raw)) {
+      const candidates = items.flatMap((item, index) =>
+        item.bundle_image ? [`#${index} (disp=${item.disp})`] : []);
+      const hourly = items.some(item => item.bundle_image && Number(item.disp) === 556);
+      return [t("lan.err.imageSlotMissing"), candidates.join(", "),
+        hourly && t("lan.err.hourlyBackgroundFirmware"), raw].filter(Boolean).join("\n");
+    }
     if (isLikelyCreateLocalClockLanRejection(raw)) return t("lan.err.createLikelyUnsupported", { message: raw });
     return raw;
   }
@@ -9210,11 +9209,6 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     ));
   }
 
-  function focusAppPreviewPicker() {
-    dom.secAppPreviewTitle?.closest?.(".card")?.scrollIntoView?.({ behavior: "smooth", block: "center" });
-    dom.inputAppPreviewFile?.focus?.();
-  }
-
   function openLanUploadConfirmDialog({ isUpdate, previousShareToOthers, previousClassifyId, hasContentChanges = true }) {
     const name = resolveLanDeviceCreateClockName();
     const dlg = dom.lanUploadDialog;
@@ -9308,12 +9302,6 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       alert(t("lan.err.emptyItemList"));
       return;
     }
-    const previewDimensions = validateAppPreviewImage(state.appPreviewImage);
-    if (state.appPreviewImage && !previewDimensions.ok) {
-      alert(t("lan.upload.previewDimensions", previewDimensions));
-      focusAppPreviewPicker();
-      return;
-    }
     const previousUpload = activeOnlineUploadState();
     const uploadOptions = await openLanUploadConfirmDialog({
       isUpdate: !!previousUpload,
@@ -9332,22 +9320,29 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     try {
       const capabilities = await divoomJson("Device/GetLanCapabilities");
       if (!capabilities?.SupportsClockShare) throw new Error(t("lan.share.unsupported"));
+      if (!capabilities.SupportsSeparateClockPreviews) throw new Error(t("lan.upload.upgradePreviews"));
       fontStore.log(t("lan.share.busy"));
       if (hasLanDeviceChanges() && !await onLanApplyWatchfaceConfigClick({ forShare: true })) return;
       const details = { ClockId: toNum(state.config.ClockId, 0), ClockName: resolveLanDeviceCreateClockName() };
-      const automatic = !state.appPreviewImage;
-      let preview;
+      let encoding;
       try {
-        if (automatic) renderWatchface({ showSelection: false });
-        preview = await encodeDevicePreviewJpeg(state.appPreviewImage || dom.canvas, { automatic });
+        renderWatchface({ showSelection: false });
+        encoding = encodeWatchfacePreviews(dom.canvas, state.appPreviewImage);
       } finally {
-        if (automatic) renderWatchface();
+        renderWatchface();
       }
-      if (!preview) throw new Error(t("lan.upload.previewEncodeFailed"));
-      const staged = await postLanMultipartToDevice(LAN_MULTIPART_ENDPOINT.asset,
-        { Command: "Device/UploadLocalAsset" }, preview, "device-preview.jpg");
-      if (!/^local:\/\/[A-Za-z0-9_.-]+$/.test(staged?.FileId || "")) throw new Error(t("lan.share.invalidResponse"));
-      details.PreviewImage = staged.FileId;
+      const previews = await encoding.catch(() => null);
+      if (!previews?.app || !previews.device) throw new Error(t("lan.upload.previewEncodeFailed"));
+      async function stagePreview(blob, filename) {
+        const staged = await postLanMultipartToDevice(LAN_MULTIPART_ENDPOINT.asset,
+          { Command: "Device/UploadLocalAsset" }, blob, filename);
+        if (!/^local:\/\/[A-Za-z0-9_.-]+$/.test(staged?.FileId || "")) throw new Error(t("lan.share.invalidResponse"));
+        return staged.FileId;
+      }
+      details.AppPreviewImage = await stagePreview(previews.app,
+        previews.app.type === "image/webp" ? "app-preview.webp" : "app-preview.jpg");
+      details.PreviewImage = await stagePreview(previews.device, "device-preview.jpg");
+      if (details.AppPreviewImage === details.PreviewImage) throw new Error(t("lan.share.invalidResponse"));
       await divoomJson("Device/PatchLocalClockInfo", details);
       const result = await divoomJson("Device/ShareLocalClock", {
         ClockId: details.ClockId,
@@ -9387,6 +9382,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
   }
 
   async function lanSubmitDeviceCreateWithName(name) {
+    let sentItems;
     if (toNum(state.config.ClockId, 0) > 0 || !hasLanDeviceChanges()) return;
     if (!state.config.ItemList.length) {
       alert(t("lan.err.emptyItemList"));
@@ -9423,6 +9419,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
         );
       }
       logLanMultipartMetadata("CreateLocalClock", meta);
+      sentItems = meta.ItemList;
       const data = await divoomCreateMultipart(meta, dialPack.blob, dialPack.multipartFilename);
       const createdId = extractLanResponseClockId(data);
       if (Number.isFinite(createdId) && createdId > 0) {
@@ -9449,7 +9446,7 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       if (activeLocalWatchfaceId) await flushPersistActiveWorkspace();
       refreshLocalWatchfaceListUi();
     } catch (e) {
-      alert(`${formatLanCreateFailureAlert(errorToText(e))}\n\n${t("lan.debug.afterFailureHint")}`);
+      alert(`${formatLanCreateFailureAlert(errorToText(e), sentItems)}\n\n${t("lan.debug.afterFailureHint")}`);
       refreshLanActionButtons();
     } finally {
       controls.forEach((el, i) => { if (el) el.inert = inertBefore[i]; });
@@ -11793,22 +11790,30 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
         if (!file) return;
         const config = state.config;
         const current = () => state.config === config && input.files?.[0] === file;
-        const url = URL.createObjectURL(file);
+        let url = URL.createObjectURL(file);
         try {
-          let image = await loadImageByObjectUrl(url);
+          const type = imageMimeFromBytes(await file.slice(0, 12).arrayBuffer());
           if (!current()) return;
-          const dimensions = validateAppPreviewImage(image);
-          if (!dimensions.ok) {
+          if (type !== "image/jpeg" && type !== "image/webp") {
             input.value = "";
-            alert(t("lan.upload.previewDimensions", dimensions));
+            alert(t("lan.upload.previewFormat"));
             return;
           }
-          if (dimensions.width > APP_PREVIEW_MAX_DIMENSION || file.size > LOCAL_FILE_PICK_MAX_BYTES) {
-            image = await loadImageByObjectUrl(renderAppPreview(image).toDataURL("image/png"));
-            if (!current()) return;
+          const original = await loadImageByObjectUrl(url);
+          if (!current()) return;
+          const preview = await prepareAppPreview(original, file);
+          if (!current()) return;
+          if (!preview) {
+            input.value = "";
+            alert(t("lan.upload.previewEncodeFailed"));
+            return;
           }
+          URL.revokeObjectURL(url);
+          url = URL.createObjectURL(preview);
+          const image = await loadImageByObjectUrl(url);
+          if (!current()) return;
           invalidatePersistImageCache("appPreview");
-          setAppPreviewFromAsset({ image, name: file.name, objectUrl: image.src === url ? url : "" });
+          setAppPreviewFromAsset({ image, name: file.name, objectUrl: url });
           state.appPreviewSourceLabel = t("ui.appPreview.localFileHint", { name: file.name });
           if (config) config.AppImageUrl = file.name;
           refreshAppPreviewSourceLabel();

@@ -68,6 +68,7 @@ test("hourly background accepts exactly 24 images and uses the local hour", () =
   assert.ok(timeImages.DispItemList.some(row => row.ItemId === 556));
   assert.ok(vm.runInContext("IMAGE_DISP_IDS.has(556) && DISP_NAME_MAP[556] && DISP_COMMENT_ZH_MAP[556]", context));
   const rule = vm.runInContext("LOCAL_ASSET_DISP_RULES.get(556)", context);
+  assert.equal(context.getTemplateSlotByItem(10, { disp: 556 }), 10 * 256 + 147 + 1);
   assert.deepEqual({ ...rule }, { mode: "exact", value: 24 });
   for (let hour = 0; hour <= 24; hour++) {
     const date = new Date(2026, 9, 19, hour, 59, 59);

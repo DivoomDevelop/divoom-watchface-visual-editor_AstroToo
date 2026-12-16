@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
-import { USER_CREATIONS_CLASSIFY_ID, validateAppPreviewImage } from "../src/editor/watchfaceUpload.js";
+import { USER_CREATIONS_CLASSIFY_ID } from "../src/editor/watchfaceUpload.js";
 const source = fs.readFileSync(new URL("../src/editor/app.js", import.meta.url), "utf8");
 function fn(name, next) {
   const start = source.indexOf(`  async function ${name}(`);
@@ -14,7 +14,7 @@ const calls = [], errors = [], messages = [];
 let failAsset = 0, assetCount = 0, failPatch = false, supported = true, ack = true;
 let isUpdate = false, lastSharePayload = null, persistCount = 0;
 let deviceChanged = true, uploadChanged = true, uploadBaselineCount = 0;
-let sharePublic = true;
+let sharePublic = true, separate = true;
 const ctx = vm.createContext({
   Blob, Uint8Array, Map, JSON, Number, String, console,
   EDITOR_CANVAS_WIDTH: 480, EDITOR_CANVAS_HEIGHT: 480,
@@ -32,12 +32,13 @@ const ctx = vm.createContext({
   refreshLanActionButtons: () => {}, fontStore: { log() {} },
   t: key => key, errorToText: e => e.message,
   alert: msg => errors.push(msg), showLanCenteredMessage: msg => messages.push(msg),
-  validateAppPreviewImage,
-  focusAppPreviewPicker: () => {},
   activeOnlineUploadState: () => isUpdate ? { clockId: 8123, shareToOthers: false } : null,
   openLanUploadConfirmDialog: async () => ({ shareToOthers: sharePublic, classifyId: sharePublic ? USER_CREATIONS_CLASSIFY_ID : 0,
     messageInfo: isUpdate ? "updated from PC" : "" }),
-  encodeDevicePreviewJpeg: async () => new Blob([new Uint8Array(300)], { type: "image/jpeg" }),
+  encodeWatchfacePreviews: async () => ({
+    app: new Blob(["cover"], { type: "image/webp" }),
+    device: new Blob(["thumb"], { type: "image/jpeg" })
+  }),
   resolveClockBindingDeviceId: () => 300426474,
   withDeviceUploadState: (states, deviceId, uploadState) => ({ ...states, [deviceId]: uploadState }),
   flushPersistActiveWorkspace: async () => { persistCount++; },
@@ -52,6 +53,10 @@ const ctx = vm.createContext({
   postLanMultipartToDevice: async (path, meta, blob, filename) => {
     calls.push(meta.Command); assetCount++;
     if (assetCount === failAsset) throw new Error("asset failed");
+    if (filename === "app-preview.webp" || filename === "app-preview.jpg") {
+      assert.equal(filename, ctx.state.appPreviewImage ? "app-preview.webp" : "app-preview.jpg");
+      return { ReturnCode: 0, FileId: "local://app-preview.bin" };
+    }
     if (blob.type === "image/jpeg") {
       assert.equal(filename, "device-preview.jpg");
       return { ReturnCode: 0, FileId: "local://device-preview.bin" };
@@ -65,8 +70,9 @@ const ctx = vm.createContext({
   },
   divoomJson: async (command, payload) => {
     calls.push(command);
-    if (command === "Device/GetLanCapabilities") return { SupportsClockShare: supported };
+    if (command === "Device/GetLanCapabilities") return { SupportsClockShare: supported, SupportsSeparateClockPreviews: separate };
     if (command === "Device/PatchLocalClockInfo") {
+      assert.equal(payload.AppPreviewImage, "local://app-preview.bin");
       assert.equal(payload.PreviewImage, "local://device-preview.bin");
       return { ReturnCode: 0 };
     }
@@ -91,7 +97,7 @@ await assert.rejects(ctx.bindLanSequentialAssets(original), /asset failed/);
 failAsset = 0;
 calls.length = 0;
 await ctx.onLanShareWatchfaceClick();
-assert.deepEqual(calls, ["Device/GetLanCapabilities", "patch", "Device/UploadLocalAsset", "Device/PatchLocalClockInfo", "Device/ShareLocalClock"]);
+assert.deepEqual(calls, ["Device/GetLanCapabilities", "patch", "Device/UploadLocalAsset", "Device/UploadLocalAsset", "Device/PatchLocalClockInfo", "Device/ShareLocalClock"]);
 assert.equal(messages.length, 1);
 assert.equal(lastSharePayload.ShareToOthers, true);
 assert.equal(lastSharePayload.ClassifyId, 62);
@@ -120,7 +126,15 @@ assert.equal(errors.at(-1), "patch failed");
 failPatch = false; supported = false; calls.length = 0;
 await ctx.onLanShareWatchfaceClick();
 assert.deepEqual(calls, ["Device/GetLanCapabilities"]);
-supported = true; ack = false;
+supported = true; separate = false; calls.length = 0;
+await ctx.onLanShareWatchfaceClick();
+assert.deepEqual(calls, ["Device/GetLanCapabilities"]);
+assert.equal(errors.at(-1), "lan.upload.upgradePreviews");
+separate = true; failAsset = assetCount + 2; calls.length = 0;
+await ctx.onLanShareWatchfaceClick();
+assert.deepEqual(calls, ["Device/GetLanCapabilities", "patch", "Device/UploadLocalAsset", "Device/UploadLocalAsset"]);
+assert.equal(errors.at(-1), "asset failed");
+failAsset = 0; ack = false;
 await ctx.onLanShareWatchfaceClick();
 assert.equal(messages.length, 3);
 assert.equal(errors.at(-1), "lan.share.invalidResponse");
@@ -141,11 +155,11 @@ ctx.state.appPreviewImage = null;
 ctx.dom.canvas = { width: 480, height: 480 };
 const selection = [];
 ctx.renderWatchface = ({ showSelection = true } = {}) => selection.push(showSelection);
-ctx.encodeDevicePreviewJpeg = async (image, { automatic }) => {
+ctx.encodeWatchfacePreviews = async (image, custom) => {
   assert.equal(image, ctx.dom.canvas);
-  assert.equal(automatic, true);
+  assert.equal(custom, null);
   assert.deepEqual(selection, [false]);
-  return new Blob(["preview"], { type: "image/jpeg" });
+  return { app: new Blob(["cover"], { type: "image/jpeg" }), device: new Blob(["preview"], { type: "image/jpeg" }) };
 };
 calls.length = 0;
 ack = true;
