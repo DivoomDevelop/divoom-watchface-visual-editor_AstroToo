@@ -6,13 +6,13 @@
 
 | Platform | Installer |
 | --- | --- |
-| Windows 64-bit | [Download Windows installer (.exe)](https://github.com/DivoomDevelop/divoom-watchface-visual-editor_AstroToo/releases/download/desktop-test-20261216-v0.1.7/AstroToo-Watchface-Editor-0.1.7-win-x64-setup.exe) |
-| Mac — Apple silicon | [Download Mac Apple silicon installer (.dmg)](https://github.com/DivoomDevelop/divoom-watchface-visual-editor_AstroToo/releases/download/desktop-test-20261216-v0.1.7/AstroToo-Watchface-Editor-0.1.7-mac-arm64.dmg) |
-| Mac — Intel | [Download Mac Intel installer (.dmg)](https://github.com/DivoomDevelop/divoom-watchface-visual-editor_AstroToo/releases/download/desktop-test-20261216-v0.1.7/AstroToo-Watchface-Editor-0.1.7-mac-x64.dmg) |
+| Windows 64-bit | [Download Windows installer (.exe)](https://github.com/DivoomDevelop/divoom-watchface-visual-editor_AstroToo/releases/download/desktop-test-20261216-v0.1.8/AstroToo-Watchface-Editor-0.1.8-win-x64-setup.exe) |
+| Mac — Apple silicon | [Download Mac Apple silicon installer (.dmg)](https://github.com/DivoomDevelop/divoom-watchface-visual-editor_AstroToo/releases/download/desktop-test-20261216-v0.1.8/AstroToo-Watchface-Editor-0.1.8-mac-arm64.dmg) |
+| Mac — Intel | [Download Mac Intel installer (.dmg)](https://github.com/DivoomDevelop/divoom-watchface-visual-editor_AstroToo/releases/download/desktop-test-20261216-v0.1.8/AstroToo-Watchface-Editor-0.1.8-mac-x64.dmg) |
 
-All installers include 16 offline templates and their resources. Version 0.1.7 (Build 26) is a prerelease. Windows is unsigned. The macOS installers use ad-hoc signing and have no Apple notarization.
+All installers include 16 offline templates and their resources. Version 0.1.8 (Build 27) is a prerelease. Windows is unsigned. The macOS installers use ad-hoc signing and have no Apple notarization.
 
-[Release notes and all downloads](https://github.com/DivoomDevelop/divoom-watchface-visual-editor_AstroToo/releases/tag/desktop-test-20261216-v0.1.7)
+[Release notes and all downloads](https://github.com/DivoomDevelop/divoom-watchface-visual-editor_AstroToo/releases/tag/desktop-test-20261216-v0.1.8)
 
 PC watchface editor for **AstroToo** devices (**480×480** logical canvas). Forked from [divoom-watchface-visual-editor_v2](https://github.com/DivoomDevelop/divoom-watchface-visual-editor_v2).
 
@@ -29,9 +29,9 @@ Open the local URL printed by Vite to preview source changes.
 
 ## Watchface upload and review
 
-The editor can create a watchface on a selected AstroToo, update its device configuration, upload it privately or submit it for public review, and show its current server status in **My designs**. Status is matched by the selected device's `DeviceId` and that design's `ClockId`. An APP preview image (no more than 480×480 pixels) is required for upload and is converted to WebP automatically.
+The editor can create a watchface on a selected AstroToo, update its device configuration, upload it privately or submit it for public review, and show its current server status in **My designs**. Status is matched by the selected device's `DeviceId` and that design's `ClockId`. Version 0.1.8 uploads the device background, app cover and 60×60 device preview separately. The editor generates a 500×500 JPG app cover by default. It also accepts JPG and animated WebP covers, center-cropping them to a square and scaling them down to at most 500×500.
 
-For usage, protocol details, and the `Status` meanings, see [Watchface upload and review (English)](docs/WATCHFACE_SHARE.en.md) or [Watchface upload and review (Chinese)](docs/WATCHFACE_SHARE.md). The feature needs device firmware with `SupportsClockShare` and the proxy routes provided by the desktop app or the Vite development server.
+For usage, protocol details, and the `Status` meanings, see [Watchface upload and review (English)](https://github.com/DivoomDevelop/divoom-watchface-visual-editor_AstroToo/blob/6defccc116d40d568d2bbfb9cf6b3ef119186141/docs/WATCHFACE_SHARE.en.md) or [Watchface upload and review (Chinese)](https://github.com/DivoomDevelop/divoom-watchface-visual-editor_AstroToo/blob/6defccc116d40d568d2bbfb9cf6b3ef119186141/docs/WATCHFACE_SHARE.md). The feature needs device firmware with `SupportsClockShare` and `SupportsSeparateClockPreviews`, plus the proxy routes provided by the desktop app or the Vite development server.
 
 ## AI / LLM authoring
 
