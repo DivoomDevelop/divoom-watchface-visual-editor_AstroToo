@@ -46,11 +46,13 @@ import {
 } from "./deviceClockBindings.js";
 import { watchfaceDeletionTarget } from "./watchfaceDeletion.js";
 import {
+  APP_PREVIEW_MAX_DIMENSION,
   USER_CREATIONS_CLASSIFY_ID,
   deviceUploadStateFromClock,
   encodeDevicePreviewJpeg,
   getDeviceUploadState,
   normalizeDeviceUploadStates,
+  renderAppPreview,
   validateAppPreviewImage,
   withDeviceUploadState
 } from "./watchfaceUpload.js";
@@ -9306,13 +9308,8 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       alert(t("lan.err.emptyItemList"));
       return;
     }
-    if (!state.appPreviewImage) {
-      alert(t("lan.upload.previewRequired"));
-      focusAppPreviewPicker();
-      return;
-    }
     const previewDimensions = validateAppPreviewImage(state.appPreviewImage);
-    if (!previewDimensions.ok) {
+    if (state.appPreviewImage && !previewDimensions.ok) {
       alert(t("lan.upload.previewDimensions", previewDimensions));
       focusAppPreviewPicker();
       return;
@@ -9338,7 +9335,14 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
       fontStore.log(t("lan.share.busy"));
       if (hasLanDeviceChanges() && !await onLanApplyWatchfaceConfigClick({ forShare: true })) return;
       const details = { ClockId: toNum(state.config.ClockId, 0), ClockName: resolveLanDeviceCreateClockName() };
-      const preview = await encodeDevicePreviewJpeg(state.appPreviewImage);
+      const automatic = !state.appPreviewImage;
+      let preview;
+      try {
+        if (automatic) renderWatchface({ showSelection: false });
+        preview = await encodeDevicePreviewJpeg(state.appPreviewImage || dom.canvas, { automatic });
+      } finally {
+        if (automatic) renderWatchface();
+      }
       if (!preview) throw new Error(t("lan.upload.previewEncodeFailed"));
       const staged = await postLanMultipartToDevice(LAN_MULTIPART_ENDPOINT.asset,
         { Command: "Device/UploadLocalAsset" }, preview, "device-preview.jpg");
@@ -11783,39 +11787,41 @@ const DIVOOM_JPEG_GIF_MAX_PREVIEW_FRAMES = 240;
     });
 
     if (dom.inputAppPreviewFile) {
-      dom.inputAppPreviewFile.addEventListener("change", (e) => {
-        const file = e.target.files?.[0];
+      dom.inputAppPreviewFile.addEventListener("change", async (e) => {
+        const input = e.target;
+        const file = input.files?.[0];
         if (!file) return;
-        if (alertIfLocalPickFileTooLarge(file)) {
-          dom.inputAppPreviewFile.value = "";
-          return;
+        const config = state.config;
+        const current = () => state.config === config && input.files?.[0] === file;
+        const url = URL.createObjectURL(file);
+        try {
+          let image = await loadImageByObjectUrl(url);
+          if (!current()) return;
+          const dimensions = validateAppPreviewImage(image);
+          if (!dimensions.ok) {
+            input.value = "";
+            alert(t("lan.upload.previewDimensions", dimensions));
+            return;
+          }
+          if (dimensions.width > APP_PREVIEW_MAX_DIMENSION || file.size > LOCAL_FILE_PICK_MAX_BYTES) {
+            image = await loadImageByObjectUrl(renderAppPreview(image).toDataURL("image/png"));
+            if (!current()) return;
+          }
+          invalidatePersistImageCache("appPreview");
+          setAppPreviewFromAsset({ image, name: file.name, objectUrl: image.src === url ? url : "" });
+          state.appPreviewSourceLabel = t("ui.appPreview.localFileHint", { name: file.name });
+          if (config) config.AppImageUrl = file.name;
+          refreshAppPreviewSourceLabel();
+          fontStore.log(t("log.appPreviewLoaded", { name: file.name }));
+          onLocalConfigEdited();
+        } catch {
+          if (current()) {
+            input.value = "";
+            alert(t("alert.appPreviewLoadFailed"));
+          }
+        } finally {
+          if (state.appPreviewObjectUrl !== url) URL.revokeObjectURL(url);
         }
-        const reader = new FileReader();
-        reader.onload = () => {
-          const img = new Image();
-          img.onload = () => {
-            const dimensions = validateAppPreviewImage(img);
-            if (!dimensions.ok) {
-              dom.inputAppPreviewFile.value = "";
-              alert(t("lan.upload.previewDimensions", dimensions));
-              return;
-            }
-            clearAppPreviewObjectUrl();
-            invalidatePersistImageCache("appPreview");
-            state.appPreviewImage = img;
-            state.appPreviewName = file.name;
-            state.appPreviewSourceLabel = t("ui.appPreview.localFileHint", { name: file.name });
-            if (state.config && typeof state.config === "object") {
-              state.config.AppImageUrl = file.name;
-            }
-            refreshAppPreviewSourceLabel();
-            fontStore.log(t("log.appPreviewLoaded", { name: file.name }));
-            onLocalConfigEdited();
-          };
-          img.onerror = () => alert(t("alert.appPreviewLoadFailed"));
-          img.src = String(reader.result);
-        };
-        reader.readAsDataURL(file);
       });
     }
 

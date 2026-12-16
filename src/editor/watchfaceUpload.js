@@ -2,7 +2,6 @@ import { encodeCanvasForAstroToo } from "./deviceJpegEncoder.js";
 
 export const APP_PREVIEW_MAX_DIMENSION = 500;
 export const USER_CREATIONS_CLASSIFY_ID = 62;
-const DEVICE_PREVIEW_SIZE = 60;
 
 function positiveInt(value) {
   const number = Number(value);
@@ -21,21 +20,26 @@ export function validateAppPreviewImage(image) {
   return {
     width,
     height,
-    ok: width > 0 && width === height && width <= APP_PREVIEW_MAX_DIMENSION
+    ok: width > 0 && width === height
   };
 }
 
-export async function encodeDevicePreviewJpeg(image, { documentRef = globalThis.document } = {}) {
-  if (!validateAppPreviewImage(image).ok || !documentRef?.createElement) return null;
+export function renderAppPreview(image, { automatic = false, documentRef = globalThis.document } = {}) {
+  const { ok, width } = validateAppPreviewImage(image);
+  if (!ok || !documentRef?.createElement) return null;
   const canvas = documentRef.createElement("canvas");
-  canvas.width = DEVICE_PREVIEW_SIZE;
-  canvas.height = DEVICE_PREVIEW_SIZE;
+  canvas.width = canvas.height = automatic ? APP_PREVIEW_MAX_DIMENSION : Math.min(width, APP_PREVIEW_MAX_DIMENSION);
   const context = canvas.getContext("2d", { alpha: false, willReadFrequently: true });
   if (!context) return null;
+  context.imageSmoothingQuality = "high";
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
+export async function encodeDevicePreviewJpeg(image, options) {
   try {
-    context.imageSmoothingQuality = "high";
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    return await encodeCanvasForAstroToo(canvas);
+    const canvas = renderAppPreview(image, options);
+    return canvas ? await encodeCanvasForAstroToo(canvas, 95) : null;
   } catch {
     return null;
   }

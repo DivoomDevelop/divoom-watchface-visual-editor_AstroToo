@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
-import { USER_CREATIONS_CLASSIFY_ID } from "../src/editor/watchfaceUpload.js";
+import { USER_CREATIONS_CLASSIFY_ID, validateAppPreviewImage } from "../src/editor/watchfaceUpload.js";
 const source = fs.readFileSync(new URL("../src/editor/app.js", import.meta.url), "utf8");
 function fn(name, next) {
   const start = source.indexOf(`  async function ${name}(`);
@@ -32,8 +32,7 @@ const ctx = vm.createContext({
   refreshLanActionButtons: () => {}, fontStore: { log() {} },
   t: key => key, errorToText: e => e.message,
   alert: msg => errors.push(msg), showLanCenteredMessage: msg => messages.push(msg),
-  validateAppPreviewImage: image => ({ width: image.naturalWidth, height: image.naturalHeight,
-    ok: image.naturalWidth > 0 && image.naturalWidth <= 480 && image.naturalHeight > 0 && image.naturalHeight <= 480 }),
+  validateAppPreviewImage,
   focusAppPreviewPicker: () => {},
   activeOnlineUploadState: () => isUpdate ? { clockId: 8123, shareToOthers: false } : null,
   openLanUploadConfirmDialog: async () => ({ shareToOthers: sharePublic, classifyId: sharePublic ? USER_CREATIONS_CLASSIFY_ID : 0,
@@ -137,6 +136,23 @@ assert.equal(calls.length, 0, "unchanged watchface cannot upload again");
 isUpdate = true;
 await ctx.onLanShareWatchfaceClick();
 assert(calls.includes("Device/ShareLocalClock"), "sharing settings can update an uploaded clock without content edits");
+
+ctx.state.appPreviewImage = null;
+ctx.dom.canvas = { width: 480, height: 480 };
+const selection = [];
+ctx.renderWatchface = ({ showSelection = true } = {}) => selection.push(showSelection);
+ctx.encodeDevicePreviewJpeg = async (image, { automatic }) => {
+  assert.equal(image, ctx.dom.canvas);
+  assert.equal(automatic, true);
+  assert.deepEqual(selection, [false]);
+  return new Blob(["preview"], { type: "image/jpeg" });
+};
+calls.length = 0;
+ack = true;
+await ctx.onLanShareWatchfaceClick();
+assert.deepEqual(selection, [false, true]);
+assert.equal(calls.at(-1), "Device/ShareLocalClock");
+assert.equal(ctx.state.appPreviewImage, null);
 console.log("PASS: public/private forwarding, sequential assets, patch-before-share, failure stops publish, capability, ACK, busy guard and UI recovery");
 
 const dialogStart = source.indexOf("  function refreshLanUploadDialogReviewNote(");

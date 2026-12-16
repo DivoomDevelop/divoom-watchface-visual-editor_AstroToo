@@ -15,7 +15,7 @@ assert.deepEqual(validateAppPreviewImage({ naturalWidth: 500, naturalHeight: 500
   width: 500, height: 500, ok: true
 });
 assert.equal(validateAppPreviewImage({ naturalWidth: 500, naturalHeight: 499 }).ok, false);
-assert.equal(validateAppPreviewImage({ naturalWidth: 501, naturalHeight: 501 }).ok, false);
+assert.equal(validateAppPreviewImage({ naturalWidth: 501, naturalHeight: 501 }).ok, true);
 assert.equal(validateAppPreviewImage({ naturalWidth: 0, naturalHeight: 320 }).ok, false);
 
 let drawArgs = null;
@@ -26,12 +26,11 @@ const documentRef = {
       width: 0,
       height: 0,
       getContext() {
-        assert.equal(this.width, 60);
-        assert.equal(this.height, 60);
+        assert.equal(this.width, this.height);
         return {
           drawImage: (...args) => { drawArgs = args; },
           getImageData(x, y, width, height) {
-            assert.deepEqual([x, y, width, height], [0, 0, 60, 60]);
+            assert.deepEqual([x, y, width, height], [0, 0, drawArgs[3], drawArgs[4]]);
             return { width, height, data: new Uint8ClampedArray(width * height * 4).fill(255) };
           }
         };
@@ -39,15 +38,19 @@ const documentRef = {
     };
   }
 };
-const image = { naturalWidth: 500, naturalHeight: 500 };
 const jpegWasm = new URL("./codec/enc/mozjpeg_enc.wasm", import.meta.resolve("@jsquash/jpeg/encode.js"));
 await initJpeg(await WebAssembly.compile(await readFile(jpegWasm)));
-const jpeg = await encodeDevicePreviewJpeg(image, { documentRef });
-assert.equal(jpeg.type, "image/jpeg");
-assert.deepEqual(inspectDeviceJpeg(await jpeg.arrayBuffer()), {
-  width: 60, height: 60, baseline: true, subsampling: "4:2:0"
-});
-assert.deepEqual(drawArgs, [image, 0, 0, 60, 60]);
+for (const [automatic, size, expected] of [
+  [true, 480, 500], [false, 64, 64], [false, 480, 480], [false, 500, 500], [false, 1024, 500]
+]) {
+  const image = automatic ? { width: size, height: size } : { naturalWidth: size, naturalHeight: size };
+  const jpeg = await encodeDevicePreviewJpeg(image, { automatic, documentRef });
+  assert.equal(jpeg.type, "image/jpeg");
+  assert.deepEqual(inspectDeviceJpeg(await jpeg.arrayBuffer()), {
+    width: expected, height: expected, baseline: true, subsampling: "4:2:0"
+  });
+  assert.deepEqual(drawArgs, [image, 0, 0, expected, expected]);
+}
 assert.equal(await encodeDevicePreviewJpeg({ naturalWidth: 800, naturalHeight: 300 }, { documentRef }), null);
 
 const states = withDeviceUploadState({}, 300426474, {
@@ -82,4 +85,4 @@ for (const status of [undefined, null, -1, 5, 1.5, "invalid"]) {
 }
 assert.equal(deviceUploadStateFromClock({ ClockId: 0, Status: 3 }), null);
 
-console.log("PASS: APP preview validation, 60×60 device JPEG encoding, device-bound upload state and server sharing status");
+console.log("PASS: automatic and custom JPEG sizing, device-bound upload state and server sharing status");
