@@ -6,13 +6,13 @@
 
 | Platform | Installer |
 | --- | --- |
-| Windows 64-bit | [Download Windows installer (.exe)](https://github.com/DivoomDevelop/divoom-watchface-visual-editor_AstroToo/releases/download/desktop-test-20261207-v0.1.3/AstroToo-Watchface-Editor-0.1.3-win-x64-setup.exe) |
-| Mac — Apple silicon | [Download Mac Apple silicon installer (.dmg)](https://github.com/DivoomDevelop/divoom-watchface-visual-editor_AstroToo/releases/download/desktop-test-20261207-v0.1.3/AstroToo-Watchface-Editor-0.1.3-mac-arm64.dmg) |
-| Mac — Intel | [Download Mac Intel installer (.dmg)](https://github.com/DivoomDevelop/divoom-watchface-visual-editor_AstroToo/releases/download/desktop-test-20261207-v0.1.3/AstroToo-Watchface-Editor-0.1.3-mac-x64.dmg) |
+| Windows 64-bit | [Download Windows installer (.exe)](https://github.com/DivoomDevelop/divoom-watchface-visual-editor_AstroToo/releases/download/desktop-test-20261216-v0.1.7/AstroToo-Watchface-Editor-0.1.7-win-x64-setup.exe) |
+| Mac — Apple silicon | [Download Mac Apple silicon installer (.dmg)](https://github.com/DivoomDevelop/divoom-watchface-visual-editor_AstroToo/releases/download/desktop-test-20261216-v0.1.7/AstroToo-Watchface-Editor-0.1.7-mac-arm64.dmg) |
+| Mac — Intel | [Download Mac Intel installer (.dmg)](https://github.com/DivoomDevelop/divoom-watchface-visual-editor_AstroToo/releases/download/desktop-test-20261216-v0.1.7/AstroToo-Watchface-Editor-0.1.7-mac-x64.dmg) |
 
-All installers include 16 offline templates and their resources. Version 0.1.3 (Build 20) is a prerelease. Windows is unsigned. The macOS installers use ad-hoc signing and have no Apple notarization.
+All installers include 16 offline templates and their resources. Version 0.1.7 (Build 26) is a prerelease. Windows is unsigned. The macOS installers use ad-hoc signing and have no Apple notarization.
 
-[Release notes and all downloads](https://github.com/DivoomDevelop/divoom-watchface-visual-editor_AstroToo/releases/tag/desktop-test-20261207-v0.1.3)
+[Release notes and all downloads](https://github.com/DivoomDevelop/divoom-watchface-visual-editor_AstroToo/releases/tag/desktop-test-20261216-v0.1.7)
 
 PC watchface editor for **AstroToo** devices (**480×480** logical canvas). Forked from [divoom-watchface-visual-editor_v2](https://github.com/DivoomDevelop/divoom-watchface-visual-editor_v2).
 
