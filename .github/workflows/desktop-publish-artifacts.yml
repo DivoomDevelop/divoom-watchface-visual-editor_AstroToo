@@ -2,7 +2,7 @@ name: Publish verified desktop test installers
 
 on:
   push:
-    branches: [codex/desktop-build-*]
+    branches: [codex/publish-astrotoo-0.1.8]
     paths: [.github/workflows/desktop-publish-artifacts.yml]
   workflow_dispatch:
 
@@ -11,9 +11,9 @@ permissions:
   contents: write
 
 env:
-  SOURCE_RUN: "39401652639"
-  SOURCE_SHA: "02a91418dc551526f011917f3b5c6c38ba3236d9"
-  RELEASE_TAG: desktop-test-20261020
+  SOURCE_RUN: "49777069125"
+  SOURCE_SHA: "6defccc116d40d568d2bbfb9cf6b3ef119186141"
+  RELEASE_TAG: desktop-test-20261216-v0.1.8
   GH_TOKEN: ${{ github.token }}
   GH_REPO: ${{ github.repository }}
 
@@ -26,7 +26,7 @@ jobs:
         run: |
           set -euo pipefail
           gh api "repos/$GH_REPO/actions/runs/$SOURCE_RUN" > source-run.json
-          jq -e --arg sha "$SOURCE_SHA" '.conclusion == "success" and .head_sha == $sha' source-run.json
+          jq -e --arg sha "$SOURCE_SHA" '.conclusion == "success" and .head_sha == $sha and .path == ".github/workflows/desktop-mac-test.yml"' source-run.json
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
@@ -44,26 +44,23 @@ jobs:
           test "$(find distribution -type f | wc -l)" -eq 3
           (cd distribution && sha256sum *.exe *.dmg > SHA256SUMS.txt)
           cat > release-notes.md <<'NOTES'
-          ## AstroToo Studio 0.1.1 — build 14 test installers
+          ## AstroToo Studio 0.1.8 — build 27 test installers
 
-          - Windows x64: download the `.exe` installer.
-          - Mac with Apple silicon: download `mac-arm64.dmg`.
-          - Mac with an Intel processor: download `mac-x64.dmg`.
-          - All three installers include 16 built-in watchface templates and their 127 resource files. No separate template download is required.
-          - Source build: 02a91418dc551526f011917f3b5c6c38ba3236d9. Build, resource-integrity checks, and regression checks passed.
-          - Test signing: Windows is unsigned; macOS is ad-hoc signed and has not been Apple-notarized.
-          - `SHA256SUMS.txt` contains checksums for all three installers.
+          APP 预览图、设备底图和设备预览图独立上传。默认生成 500×500 JPG，自选 JPG 或动态 WebP 居中等比例裁剪，小图不放大。设备预览图由表盘生成，尺寸为 60×60。上传需要支持 SupportsSeparateClockPreviews 的设备固件。
 
-          ## 中文下载说明
+          App covers, backgrounds and 60×60 device previews now upload separately. Use the automatic 500×500 JPG cover or select a JPG or animated WebP. The editor center-crops custom covers without upscaling. Upload requires firmware with SupportsSeparateClockPreviews.
 
-          Windows 下载 `.exe`；苹果芯片 Mac 下载 `arm64.dmg`；Intel Mac 下载 `x64.dmg`。
-          安装包已内置 16 个模板及其资源，无需另外下载模板。此版本为测试版本，Mac 使用临时签名，未做 Apple 公证。
+          - Windows x64 users can download the unsigned EXE.
+          - Apple silicon users can download the arm64 DMG. Intel Mac users can download the x64 DMG. Both use ad hoc signatures without Apple notarization.
+          - All three installers include 16 offline templates and their resources.
+          - SHA256SUMS.txt contains checksums for all three installers.
+          - Source commit 6defccc116d40d568d2bbfb9cf6b3ef119186141
           NOTES
           if gh release view "$RELEASE_TAG" --json isDraft,targetCommitish > existing-release.json 2>/dev/null; then
             jq -e --arg sha "$SOURCE_SHA" '.isDraft == true and .targetCommitish == $sha' existing-release.json
           else
             gh release create "$RELEASE_TAG" --draft --prerelease --target "$SOURCE_SHA" \
-              --title "AstroToo Studio 0.1.1 — build 14 test installers" --notes-file release-notes.md
+              --title "AstroToo Studio 0.1.8 — build 27 test installers" --notes-file release-notes.md
           fi
           gh release upload "$RELEASE_TAG" distribution/* --clobber
           gh release edit "$RELEASE_TAG" --draft=false --prerelease --latest=false
