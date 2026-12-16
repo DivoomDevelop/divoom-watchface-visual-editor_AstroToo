@@ -11,9 +11,9 @@ permissions:
   contents: write
 
 env:
-  SOURCE_RUN: "39401652639"
-  SOURCE_SHA: "02a91418dc551526f011917f3b5c6c38ba3236d9"
-  RELEASE_TAG: desktop-test-20261020
+  SOURCE_RUN: "49703776027"
+  SOURCE_SHA: "9fbcf743e27a2f1fd0e6ac955338543c901b5939"
+  RELEASE_TAG: desktop-test-20261216-v0.1.7
   GH_TOKEN: ${{ github.token }}
   GH_REPO: ${{ github.repository }}
 
@@ -44,13 +44,14 @@ jobs:
           test "$(find distribution -type f | wc -l)" -eq 3
           (cd distribution && sha256sum *.exe *.dmg > SHA256SUMS.txt)
           cat > release-notes.md <<'NOTES'
-          ## AstroToo Studio 0.1.1 — build 14 test installers
+          ## AstroToo Studio 0.1.7 — build 26 test installers
 
+          - Automatic previews are 500 x 500. Only custom square images larger than 500 x 500 are resized.
           - Windows x64: download the `.exe` installer.
           - Mac with Apple silicon: download `mac-arm64.dmg`.
           - Mac with an Intel processor: download `mac-x64.dmg`.
-          - All three installers include 16 built-in watchface templates and their 127 resource files. No separate template download is required.
-          - Source build: 02a91418dc551526f011917f3b5c6c38ba3236d9. Build, resource-integrity checks, and regression checks passed.
+          - All three installers include 16 built-in watchface templates and their resources. No separate template download is required.
+          - Source build: 9fbcf743e27a2f1fd0e6ac955338543c901b5939. Build, resource-integrity checks, and regression checks passed.
           - Test signing: Windows is unsigned; macOS is ad-hoc signed and has not been Apple-notarized.
           - `SHA256SUMS.txt` contains checksums for all three installers.
 
@@ -63,7 +64,7 @@ jobs:
             jq -e --arg sha "$SOURCE_SHA" '.isDraft == true and .targetCommitish == $sha' existing-release.json
           else
             gh release create "$RELEASE_TAG" --draft --prerelease --target "$SOURCE_SHA" \
-              --title "AstroToo Studio 0.1.1 — build 14 test installers" --notes-file release-notes.md
+              --title "AstroToo Studio 0.1.7 — build 26 test installers" --notes-file release-notes.md
           fi
           gh release upload "$RELEASE_TAG" distribution/* --clobber
           gh release edit "$RELEASE_TAG" --draft=false --prerelease --latest=false
